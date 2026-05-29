@@ -4,6 +4,7 @@ use log::{error, info};
 use serde::Serialize;
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
+mod new_level_common;
 mod quality_contracts;
 mod utils;
 
@@ -29,6 +30,13 @@ struct ValidationReport {
 fn main() {
     utils::init_logger();
 
+    let target_profile = std::env::var("NEW_LEVEL_TARGET_PROFILE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let target_override = std::env::var("NEW_LEVEL_PER_CATEGORY")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok());
     let root = PathBuf::from("output").join("new_level").join("questions");
     let mut reports = Vec::new();
     let mut total_questions = 0usize;
@@ -59,8 +67,9 @@ fn main() {
             let mut errors = Vec::new();
             let questions = match fs::read_to_string(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|text| serde_json::from_str::<Vec<utils::Question>>(&text).map_err(|e| e.to_string()))
-            {
+                .and_then(|text| {
+                    serde_json::from_str::<Vec<utils::Question>>(&text).map_err(|e| e.to_string())
+                }) {
                 Ok(rows) => rows,
                 Err(e) => {
                     reports.push(FileReport {
@@ -73,8 +82,17 @@ fn main() {
                 }
             };
 
-            if questions.len() != 10 {
-                errors.push(format!("question_count={} expected=10", questions.len()));
+            let expected_count = new_level_common::target_per_category(
+                level,
+                target_profile.as_deref(),
+                target_override,
+            );
+            if questions.len() != expected_count {
+                errors.push(format!(
+                    "question_count={} expected={}",
+                    questions.len(),
+                    expected_count
+                ));
             }
 
             for (q_idx, question) in questions.iter().enumerate() {
@@ -103,12 +121,19 @@ fn main() {
                         ));
                     }
                     if !["1", "2", "3", "4"].contains(&sub.answer.as_str()) {
-                        errors.push(format!("q{} sub{} invalid answer='{}'", q_idx, s_idx, sub.answer));
+                        errors.push(format!(
+                            "q{} sub{} invalid answer='{}'",
+                            q_idx, s_idx, sub.answer
+                        ));
                     }
                     if !sub.select_answer.iter().any(|sa| sa.key == sub.answer) {
                         errors.push(format!("q{} sub{} answer key not in options", q_idx, s_idx));
                     }
-                    if sub.select_answer.iter().any(|sa| sa.value.trim().is_empty()) {
+                    if sub
+                        .select_answer
+                        .iter()
+                        .any(|sa| sa.value.trim().is_empty())
+                    {
                         errors.push(format!("q{} sub{} empty option", q_idx, s_idx));
                     }
                 }
@@ -143,7 +168,9 @@ fn main() {
     if let Err(e) = fs::create_dir_all("reports")
         .map_err(|e| e.to_string())
         .and_then(|_| serde_json::to_string_pretty(&report).map_err(|e| e.to_string()))
-        .and_then(|json| fs::write("reports/new_level_validation.json", json).map_err(|e| e.to_string()))
+        .and_then(|json| {
+            fs::write("reports/new_level_validation.json", json).map_err(|e| e.to_string())
+        })
     {
         error!("write report failed: {}", e);
         return;

@@ -8,123 +8,8 @@ use std::{env, path::PathBuf, time::Instant};
 
 use log::{error, info, warn};
 
+mod new_level_common;
 mod utils;
-
-const QUESTIONS_PER_CATEGORY: usize = 10;
-
-const STANDARD_CATS: &[(&str, &[(u32, &str)])] = &[
-    (
-        "n1",
-        &[
-            (2, "漢字読み"),
-            (3, "表記"),
-            (4, "語形成"),
-            (5, "文脈規定"),
-            (6, "言い換え類義"),
-            (7, "用法"),
-            (8, "文の文法1 (文法形式の判断)"),
-            (9, "文の文法2 (文の組み立て)"),
-            (10, "文章の文法"),
-            (11, "内容理解 (短文)"),
-            (12, "内容理解 (中文)"),
-            (13, "統合理解"),
-            (14, "主張理解 (長文)"),
-            (15, "情報検索"),
-            (17, "課題理解"),
-            (18, "ポイント理解"),
-            (19, "概要理解"),
-            (20, "即時応答"),
-            (22, "発話表現"),
-        ],
-    ),
-    (
-        "n2",
-        &[
-            (2, "漢字読み"),
-            (3, "表記"),
-            (4, "語形成"),
-            (5, "文脈規定"),
-            (6, "言い換え類義"),
-            (7, "用法"),
-            (8, "文の文法1 (文法形式の判断)"),
-            (9, "文の文法2 (文の組み立て)"),
-            (10, "文章の文法"),
-            (11, "内容理解 (短文)"),
-            (12, "内容理解 (中文)"),
-            (13, "統合理解"),
-            (14, "主張理解 (長文)"),
-            (15, "情報検索"),
-            (17, "課題理解"),
-            (18, "ポイント理解"),
-            (19, "概要理解"),
-            (20, "即時応答"),
-        ],
-    ),
-    (
-        "n3",
-        &[
-            (2, "漢字読み"),
-            (3, "表記"),
-            (4, "文脈規定"),
-            (5, "言い換え類義"),
-            (6, "用法"),
-            (8, "文の文法1 (文法形式の判断)"),
-            (9, "文の文法2 (文の組み立て)"),
-            (10, "文章の文法"),
-            (11, "内容理解 (短文)"),
-            (12, "内容理解 (中文)"),
-            (13, "内容理解 (長文)"),
-            (14, "情報検索"),
-            (16, "課題理解"),
-            (17, "ポイント理解"),
-            (18, "概要理解"),
-            (19, "発話表現"),
-            (20, "即時応答"),
-        ],
-    ),
-    (
-        "n4",
-        &[
-            (2, "漢字読み"),
-            (3, "表記"),
-            (4, "文脈規定"),
-            (5, "言い換え類義"),
-            (6, "用法"),
-            (8, "文の文法1 (文法形式の判断)"),
-            (9, "文の文法2 (文の組み立て)"),
-            (10, "文章の文法"),
-            (11, "内容理解 (短文)"),
-            (12, "内容理解 (中文)"),
-            (13, "情報検索"),
-            (15, "課題理解"),
-            (16, "ポイント理解"),
-            (17, "概要理解"),
-            (18, "発話表現"),
-            (19, "即時応答"),
-        ],
-    ),
-    (
-        "n5",
-        &[
-            (2, "漢字読み"),
-            (3, "表記"),
-            (4, "文脈規定"),
-            (5, "言い換え類義"),
-            (6, "用法"),
-            (8, "文の文法1 (文法形式の判断)"),
-            (9, "文の文法2 (文の組み立て)"),
-            (10, "文章の文法"),
-            (11, "内容理解 (短文)"),
-            (12, "内容理解 (中文)"),
-            (13, "情報検索"),
-            (15, "課題理解"),
-            (16, "ポイント理解"),
-            (17, "概要理解"),
-            (18, "発話表現"),
-            (19, "即時応答"),
-        ],
-    ),
-];
 
 #[tokio::main]
 async fn main() {
@@ -140,10 +25,13 @@ async fn main() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(2);
-    let per_category = env::var("NEW_LEVEL_PER_CATEGORY")
+    let per_category_override = env::var("NEW_LEVEL_PER_CATEGORY")
         .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(QUESTIONS_PER_CATEGORY);
+        .and_then(|v| v.parse().ok());
+    let target_profile = env::var("NEW_LEVEL_TARGET_PROFILE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     let batch_size_override = env::var("NEW_LEVEL_BATCH_SIZE")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -160,12 +48,20 @@ async fn main() {
     let mut failed = 0usize;
 
     info!(
-        "=== create_new_level_questions === per_category={}, primary={}, fallback={}, interval={}s",
-        per_category, primary_model, fallback_model, request_interval_secs
+        "=== create_new_level_questions === profile={}, override_per_category={:?}, expected_total={}, primary={}, fallback={}, interval={}s",
+        target_profile.as_deref().unwrap_or("base"),
+        per_category_override,
+        new_level_common::expected_total(target_profile.as_deref(), per_category_override),
+        primary_model,
+        fallback_model,
+        request_interval_secs
     );
 
-    for &(level, cats) in STANDARD_CATS {
-        if level_filter.as_deref().is_some_and(|wanted| wanted != level) {
+    for &(level, cats) in new_level_common::STANDARD_CATS {
+        if level_filter
+            .as_deref()
+            .is_some_and(|wanted| wanted != level)
+        {
             continue;
         }
         let level_upper = level.to_uppercase();
@@ -189,7 +85,16 @@ async fn main() {
             if category_filter.is_some_and(|wanted| wanted != cat_id) {
                 continue;
             }
-            let path = level_dir.join(format!("cat_{:02}_{}.json", cat_id, safe_filename(cat_name)));
+            let per_category = new_level_common::target_per_category(
+                level,
+                target_profile.as_deref(),
+                per_category_override,
+            );
+            let path = level_dir.join(format!(
+                "cat_{:02}_{}.json",
+                cat_id,
+                safe_filename(cat_name)
+            ));
             let mut existing_rows = read_existing_array(&path);
             if existing_rows.len() >= per_category {
                 info!(
@@ -246,7 +151,9 @@ async fn main() {
                                     }
                                     match serde_json::to_string_pretty(&existing_rows) {
                                         Ok(json) => utils::write_file(path.clone(), &json),
-                                        Err(e) => warn!("[{}/{}] serialize failed: {}", level, cat_id, e),
+                                        Err(e) => {
+                                            warn!("[{}/{}] serialize failed: {}", level, cat_id, e)
+                                        }
                                     }
                                     success += 1;
                                 } else {
@@ -314,7 +221,9 @@ fn build_prompt_base(level: &str) -> Result<String, String> {
             }
             return Err(format!("required prompt missing: {}", file.display()));
         }
-        parts.push(std::fs::read_to_string(&file).map_err(|e| format!("{}: {}", file.display(), e))?);
+        parts.push(
+            std::fs::read_to_string(&file).map_err(|e| format!("{}: {}", file.display(), e))?,
+        );
     }
 
     Ok(parts
@@ -378,11 +287,16 @@ fn category_extra_contract(level_upper: &str, _cat_id: u32, cat_name: &str) -> S
         || cat_name.contains("概要理解")
     {
         lines.push("聴解カテゴリでは prerequisites に必ず会話台本または明確な状況説明を入れてください。会話台本は「男：」「女：」または「A：」「B：」で発話者を明示してください。".to_string());
-        lines.push("聴解カテゴリで prerequisites が空、または「次の問題を聞いて」だけの問題は禁止です。".to_string());
+        lines.push(
+            "聴解カテゴリで prerequisites が空、または「次の問題を聞いて」だけの問題は禁止です。"
+                .to_string(),
+        );
     }
     if cat_name.contains("発話表現") || cat_name.contains("発話表明") {
         lines.push("発話表現カテゴリでは prerequisites に必ず具体的な場面・状況を入れてください。例: 「友だちの家で」「駅で」「店で」「先生に聞くとき」。".to_string());
-        lines.push("発話表現カテゴリの選択肢は、その場面で実際に言う発話文にしてください。".to_string());
+        lines.push(
+            "発話表現カテゴリの選択肢は、その場面で実際に言う発話文にしてください。".to_string(),
+        );
     }
     if cat_name.contains("内容理解")
         || cat_name.contains("情報検索")

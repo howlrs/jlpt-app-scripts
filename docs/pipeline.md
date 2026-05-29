@@ -189,6 +189,61 @@ L{level_id}|OPT[{sorted_normalized_values}]|ANS[{normalized_answer_value}]
 
 ---
 
+### Script 0n: `create_new_level_questions` (0_create_new_level_questions.rs)
+
+**機能:** 現行問題を削除せずに差し替え候補の NewLevel 問題セットを生成
+
+**追加生成プロファイル:**
+
+`NEW_LEVEL_TARGET_PROFILE=balanced_10x` は、現行 860 問に対して約 10 倍の
+8,600 問を目標にする。低い N レベルほど重複しやすいため、カテゴリあたりの
+生成数は N1/N2 に厚く、N4/N5 は控えめに配分する。
+
+| level | target/category | total |
+|-------|-----------------|-------|
+| n1 | 140 | 2,660 |
+| n2 | 120 | 2,160 |
+| n3 | 100 | 1,700 |
+| n4 | 70 | 1,120 |
+| n5 | 60 | 960 |
+
+**使用方法:**
+
+```bash
+NEW_LEVEL_TARGET_PROFILE=balanced_10x cargo run --bin plan_new_level_expansion
+NEW_LEVEL_TARGET_PROFILE=balanced_10x NEW_LEVEL_BATCH_SIZE=1 cargo run --bin create_new_level_questions
+```
+
+`NEW_LEVEL_PER_CATEGORY` を指定した場合はプロファイルより優先される。生成途中で
+止めたい場合は `NEW_LEVEL_LEVEL=n2` や `NEW_LEVEL_CATEGORY_ID=8` で対象を絞れる。
+
+---
+
+### Script 98n: `validate_new_level_set` / `validate_new_level_uniqueness`
+
+**機能:** NewLevel 問題セットの品質・件数・重複リスクを投入前に検証
+
+**処理内容:**
+1. `validate_new_level_set` で Quality Contract とカテゴリごとの件数を検証
+2. `validate_new_level_uniqueness` で完全重複、構造重複、近似重複を検証
+3. 完全重複・構造重複はエラー、近似重複はデフォルト警告として扱う
+4. `STRICT_NEAR_DUP=1` を付けると近似重複も投入ブロック対象にする
+5. `reports/new_level_validation.json` と `reports/new_level_uniqueness.json` に保存
+
+**使用方法:**
+
+```bash
+NEW_LEVEL_TARGET_PROFILE=balanced_10x cargo run --bin validate_new_level_set
+NEW_LEVEL_TARGET_PROFILE=balanced_10x cargo run --bin validate_new_level_uniqueness
+STRICT_NEAR_DUP=1 NEW_LEVEL_TARGET_PROFILE=balanced_10x cargo run --bin validate_new_level_uniqueness
+```
+
+投入前は `validate_new_level_set` と `validate_new_level_uniqueness` の両方を通す。
+不合格行を除外する場合は `cargo run --bin prune_new_level_set` を実行し、必要分を
+再生成してから再検証する。
+
+---
+
 ### Script 99n: `import_new_level_dataset` (99_import_new_level_dataset.rs)
 
 **機能:** NewLevel 候補セットを既存問題を削除せず Firestore `questions` に追加投入
@@ -285,6 +340,9 @@ cargo run --bin numbering                # 3. ID採番
 cargo run --bin leveling                 # 4. レベル正規化
 cargo run --bin categories_to_meta       # 5. カテゴリ抽出
 cargo run --bin questions_to_database    # 99a. 問題DB投入
+cargo run --bin plan_new_level_expansion # 0n. NewLevel追加計画
+cargo run --bin validate_new_level_set   # 98n. NewLevel品質・件数検証
+cargo run --bin validate_new_level_uniqueness # 98n. NewLevel重複検証
 cargo run --bin import_new_level_dataset # 99n. NewLevel dataset追加投入(dry-run)
 cargo run --bin categories_to_database   # 99b. カテゴリDB投入
 ```

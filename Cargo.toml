@@ -136,6 +136,16 @@ path = "bin/98_llm_audit_n5_quality.rs"
 name = "validate_new_level_set"
 path = "bin/98_validate_new_level_set.rs"
 
+# NewLevel 追加生成のレベル別/カテゴリ別目標配分を確認
+[[bin]]
+name = "plan_new_level_expansion"
+path = "bin/98_plan_new_level_expansion.rs"
+
+# NewLevel 生成セットの重複・近似重複を検証
+[[bin]]
+name = "validate_new_level_uniqueness"
+path = "bin/98_validate_new_level_uniqueness.rs"
+
 # NewLevel 生成セットから検証NG行を除去
 [[bin]]
 name = "prune_new_level_set"
