@@ -2,8 +2,8 @@ use firestore::FirestoreDb;
 use google_generative_ai_rs::v1::{
     api::Client,
     gemini::{
-        request::{GenerationConfig, Request, SystemInstructionContent, SystemInstructionPart},
         Content, Model, Part, Role,
+        request::{GenerationConfig, Request, SystemInstructionContent, SystemInstructionPart},
     },
 };
 use log::{error, info};
@@ -275,7 +275,11 @@ pub fn walk_dir(dir: &Path) -> Vec<PathBuf> {
 /// Read a file to string. Returns `Result` instead of panicking.
 pub fn read_file(abs_filename: PathBuf) -> String {
     std::fs::read_to_string(&abs_filename).unwrap_or_else(|e| {
-        panic!("ファイルの読み込みに失敗しました: {} – {}", abs_filename.display(), e);
+        panic!(
+            "ファイルの読み込みに失敗しました: {} – {}",
+            abs_filename.display(),
+            e
+        );
     })
 }
 
@@ -283,7 +287,11 @@ pub fn read_file(abs_filename: PathBuf) -> String {
 #[allow(unused)]
 pub fn write_file(abs_filename: PathBuf, content: &str) {
     std::fs::write(&abs_filename, content).unwrap_or_else(|e| {
-        panic!("ファイルの書き込みに失敗しました: {} – {}", abs_filename.display(), e);
+        panic!(
+            "ファイルの書き込みに失敗しました: {} – {}",
+            abs_filename.display(),
+            e
+        );
     });
 }
 
@@ -320,9 +328,7 @@ pub fn remove_ai_json_syntax(content: &str) -> String {
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
         .unwrap_or(trimmed);
-    let trimmed = trimmed
-        .strip_suffix("```")
-        .unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix("```").unwrap_or(trimmed);
     trimmed.trim().to_string()
 }
 
@@ -359,7 +365,11 @@ pub fn get_key_and_models() -> (String, String, String) {
     if models.len() < 2 {
         panic!("GEMINI_MODELS must have at least 2 models (primary,fallback)");
     }
-    (key, models[0].trim().to_string(), models[1].trim().to_string())
+    (
+        key,
+        models[0].trim().to_string(),
+        models[1].trim().to_string(),
+    )
 }
 
 /// 後方互換: 旧APIとの互換性
@@ -605,28 +615,46 @@ pub async fn request_with_fallback(
 ) -> Option<(String, String)> {
     for attempt in 0..=max_retries {
         match request_gemini_api(
-            key.to_string(), primary_model.to_string(),
-            prompt, Some(system_instruction),
-        ).await {
+            key.to_string(),
+            primary_model.to_string(),
+            prompt,
+            Some(system_instruction),
+        )
+        .await
+        {
             Ok(text) => return Some((text, primary_model.to_string())),
             Err(e) => {
                 if attempt >= max_retries {
-                    log::warn!("プライマリ({})が{}回失敗。フォールバック試行: {}",
-                        primary_model, max_retries, e);
+                    log::warn!(
+                        "プライマリ({})が{}回失敗。フォールバック試行: {}",
+                        primary_model,
+                        max_retries,
+                        e
+                    );
                     break;
                 }
                 let wait = 60 * (attempt + 1) as u64;
-                log::warn!("[{}] リトライ {}/{}: {} - {}秒待機",
-                    primary_model, attempt + 1, max_retries, e, wait);
+                log::warn!(
+                    "[{}] リトライ {}/{}: {} - {}秒待機",
+                    primary_model,
+                    attempt + 1,
+                    max_retries,
+                    e,
+                    wait
+                );
                 tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
             }
         }
     }
 
     match request_gemini_api(
-        key.to_string(), fallback_model.to_string(),
-        prompt, Some(system_instruction),
-    ).await {
+        key.to_string(),
+        fallback_model.to_string(),
+        prompt,
+        Some(system_instruction),
+    )
+    .await
+    {
         Ok(text) => {
             info!("フォールバック({})で成功", fallback_model);
             Some((text, fallback_model.to_string()))

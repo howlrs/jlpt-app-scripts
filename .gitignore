@@ -1,6 +1,7 @@
 /target
 
 /output/**
+logs/
 
 .env
 reports/

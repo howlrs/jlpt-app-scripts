@@ -324,6 +324,11 @@ fn near_duplicate_issues(
     strict: bool,
 ) -> Vec<DuplicateIssue> {
     let mut issues = Vec::new();
+    let signatures = rows
+        .iter()
+        .map(|row| near_signature(&row.question))
+        .collect::<Vec<_>>();
+
     for ((level, category_id), indices) in by_category {
         let threshold = near_threshold(level);
         for (left_pos, &left_idx) in indices.iter().enumerate() {
@@ -333,9 +338,12 @@ fn near_duplicate_issues(
                 }
                 let left = &rows[left_idx];
                 let right = &rows[right_idx];
-                let left_sig = near_signature(&left.question);
-                let right_sig = near_signature(&right.question);
+                let left_sig = &signatures[left_idx];
+                let right_sig = &signatures[right_idx];
                 if left_sig.is_empty() || right_sig.is_empty() {
+                    continue;
+                }
+                if length_similarity_ceiling(left_sig, right_sig) < threshold {
                     continue;
                 }
                 let similarity = normalized_similarity(&left_sig, &right_sig);
@@ -352,6 +360,17 @@ fn near_duplicate_issues(
         }
     }
     issues
+}
+
+fn length_similarity_ceiling(left: &str, right: &str) -> f64 {
+    let left_len = left.chars().count();
+    let right_len = right.chars().count();
+    let max_len = left_len.max(right_len);
+    if max_len == 0 {
+        return 1.0;
+    }
+    let min_len = left_len.min(right_len);
+    min_len as f64 / max_len as f64
 }
 
 fn structural_signature(row: &Row, sub: &utils::SubQuestion) -> String {

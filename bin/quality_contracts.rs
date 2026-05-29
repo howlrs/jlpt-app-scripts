@@ -90,7 +90,7 @@ fn validate_beginner_contract(question: &Question, category_id: u32) -> Vec<Stri
     let text = collect_visible_text(question);
     let kanji_count = text.chars().filter(|c| is_kanji(*c)).count();
     let level = question.level_name.to_uppercase();
-    let kanji_limit = if level == "N5" { 28 } else { 100 };
+    let kanji_limit = beginner_kanji_limit(&level, category_id);
 
     if !matches!(category_id, 2 | 3) && kanji_count >= kanji_limit {
         reasons.push(format!(
@@ -105,6 +105,17 @@ fn validate_beginner_contract(question: &Question, category_id: u32) -> Vec<Stri
     }
 
     reasons
+}
+
+fn beginner_kanji_limit(level: &str, category_id: u32) -> usize {
+    let has_long_context = matches!(category_id, 11 | 12 | 13 | 15 | 16 | 17 | 18 | 19);
+    match (level, has_long_context) {
+        ("N5", true) => 90,
+        ("N5", false) => 45,
+        ("N4", true) => 180,
+        ("N4", false) => 100,
+        _ => 100,
+    }
 }
 
 fn validate_grammar2_contract(question: &Question) -> Vec<String> {

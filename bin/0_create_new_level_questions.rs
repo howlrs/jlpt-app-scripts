@@ -9,6 +9,7 @@ use std::{env, path::PathBuf, time::Instant};
 use log::{error, info, warn};
 
 mod new_level_common;
+mod quality_contracts;
 mod utils;
 
 #[tokio::main]
@@ -140,12 +141,30 @@ async fn main() {
 
                 match result {
                     Some((text, used_model)) => {
-                        let cleaned = utils::remove_ai_json_syntax(&text);
+                        let cleaned =
+                            repair_common_json_typos(&utils::remove_ai_json_syntax(&text));
                         match serde_json::from_str::<serde_json::Value>(&cleaned) {
                             Ok(mut value) => {
                                 annotate_generated_by(&mut value, &used_model);
                                 if let Some(rows) = value.as_array_mut() {
-                                    existing_rows.append(rows);
+                                    let before = rows.len();
+                                    let accepted = filter_acceptable_rows(
+                                        rows,
+                                        &existing_rows,
+                                        level,
+                                        cat_id,
+                                        cat_name,
+                                    );
+                                    let rejected = before.saturating_sub(accepted.len());
+                                    if rejected > 0 {
+                                        warn!(
+                                            "[{}/{}] rejected {} generated rows by quality contract",
+                                            level,
+                                            cat_id,
+                                            rejected
+                                        );
+                                    }
+                                    existing_rows.extend(accepted);
                                     if existing_rows.len() > per_category {
                                         existing_rows.truncate(per_category);
                                     }
@@ -194,6 +213,307 @@ async fn main() {
         failed,
         start.elapsed()
     );
+}
+
+fn filter_acceptable_rows(
+    rows: &mut Vec<serde_json::Value>,
+    existing_rows: &[serde_json::Value],
+    level: &str,
+    cat_id: u32,
+    cat_name: &str,
+) -> Vec<serde_json::Value> {
+    let mut accepted = Vec::new();
+    let mut seen_questions = existing_rows
+        .iter()
+        .filter_map(|row| serde_json::from_value::<utils::Question>(row.clone()).ok())
+        .collect::<Vec<_>>();
+    for mut row in rows.drain(..) {
+        normalize_generated_metadata(&mut row, level, cat_id, cat_name);
+        let question = match serde_json::from_value::<utils::Question>(row.clone()) {
+            Ok(question) => question,
+            Err(e) => {
+                warn!("[{}/{}] generated row schema rejected: {}", level, cat_id, e);
+                continue;
+            }
+        };
+        let mut errors = Vec::new();
+        if question.level_name.to_lowercase() != level {
+            errors.push(format!(
+                "level_name='{}' expected='{}'",
+                question.level_name, level
+            ));
+        }
+        if question
+            .category_id
+            .as_deref()
+            .and_then(|v| v.parse::<u32>().ok())
+            != Some(cat_id)
+        {
+            errors.push(format!(
+                "category_id='{}' expected='{}'",
+                question.category_id.as_deref().unwrap_or(""),
+                cat_id
+            ));
+        }
+        if question.category_name.trim() != cat_name {
+            errors.push(format!(
+                "category_name='{}' expected='{}'",
+                question.category_name, cat_name
+            ));
+        }
+        if question.sub_questions.is_empty() {
+            errors.push("no_sub_questions".to_string());
+        }
+        for (s_idx, sub) in question.sub_questions.iter().enumerate() {
+            if sub.select_answer.len() != 4 {
+                errors.push(format!(
+                    "sub{} select_answer_count={} expected=4",
+                    s_idx,
+                    sub.select_answer.len()
+                ));
+            }
+            if !["1", "2", "3", "4"].contains(&sub.answer.as_str()) {
+                errors.push(format!("sub{} invalid answer='{}'", s_idx, sub.answer));
+            }
+            if !sub.select_answer.iter().any(|sa| sa.key == sub.answer) {
+                errors.push(format!("sub{} answer key not in options", s_idx));
+            }
+            if sub.select_answer.iter().any(|sa| sa.value.trim().is_empty()) {
+                errors.push(format!("sub{} empty option", s_idx));
+            }
+        }
+        errors.extend(quality_contracts::validate_quality_contracts(&question));
+        if let Some(reason) = duplicate_rejection_reason(&question, &seen_questions, level) {
+            errors.push(reason);
+        }
+        if errors.is_empty() {
+            seen_questions.push(question);
+            accepted.push(row);
+        } else {
+            warn!(
+                "[{}/{}] generated row quality rejected: {}",
+                level,
+                cat_id,
+                errors.join("; ")
+            );
+        }
+    }
+    accepted
+}
+
+fn normalize_generated_metadata(
+    row: &mut serde_json::Value,
+    level: &str,
+    cat_id: u32,
+    cat_name: &str,
+) {
+    let Some(obj) = row.as_object_mut() else {
+        return;
+    };
+    obj.insert(
+        "level_name".to_string(),
+        serde_json::Value::String(level.to_string()),
+    );
+    if let Some(level_id) = new_level_common::level_id(level) {
+        obj.insert(
+            "level_id".to_string(),
+            serde_json::Value::Number(serde_json::Number::from(level_id)),
+        );
+    }
+    obj.insert(
+        "category_id".to_string(),
+        serde_json::Value::String(cat_id.to_string()),
+    );
+    obj.insert(
+        "category_name".to_string(),
+        serde_json::Value::String(cat_name.to_string()),
+    );
+}
+
+fn duplicate_rejection_reason(
+    question: &utils::Question,
+    existing_questions: &[utils::Question],
+    level: &str,
+) -> Option<String> {
+    let question_exact = exact_signatures(question);
+    let question_structural = structural_signatures(question);
+    let question_near = near_signature(question);
+    let threshold = near_threshold(level);
+
+    for existing in existing_questions {
+        if exact_signatures(existing)
+            .iter()
+            .any(|sig| question_exact.contains(sig))
+        {
+            return Some("duplicate.exact_content_signature".to_string());
+        }
+        if structural_signatures(existing)
+            .iter()
+            .any(|sig| question_structural.contains(sig))
+        {
+            return Some("duplicate.structural_signature".to_string());
+        }
+        let existing_near = near_signature(existing);
+        if !question_near.is_empty()
+            && !existing_near.is_empty()
+            && length_similarity_ceiling(&question_near, &existing_near) >= threshold
+            && normalized_similarity(&question_near, &existing_near) >= threshold
+        {
+            return Some(format!("duplicate.near_similarity>={:.2}", threshold));
+        }
+    }
+
+    None
+}
+
+fn exact_signatures(question: &utils::Question) -> Vec<String> {
+    question
+        .sub_questions
+        .iter()
+        .map(|sub| {
+            let mut options = sub
+                .select_answer
+                .iter()
+                .map(|sa| {
+                    format!(
+                        "{}={}",
+                        normalize_compact(&sa.key),
+                        normalize_compact(&sa.value)
+                    )
+                })
+                .collect::<Vec<_>>();
+            options.sort();
+            format!(
+                "P{}|R{}|S{}|O{}|A{}",
+                normalize_compact(&question.sentence),
+                normalize_compact(question.prerequisites.as_deref().unwrap_or("")),
+                normalize_compact(sub.sentence.as_deref().unwrap_or("")),
+                options.join(","),
+                normalize_compact(&sub.answer)
+            )
+        })
+        .collect()
+}
+
+fn structural_signatures(question: &utils::Question) -> Vec<String> {
+    question
+        .sub_questions
+        .iter()
+        .map(|sub| {
+            let answer_value = sub
+                .select_answer
+                .iter()
+                .find(|sa| sa.key == sub.answer)
+                .map(|sa| normalize_compact(&sa.value))
+                .unwrap_or_default();
+            format!(
+                "P{}|R{}|S{}|A{}",
+                normalize_compact(&question.sentence),
+                normalize_compact(question.prerequisites.as_deref().unwrap_or("")),
+                normalize_compact(sub.sentence.as_deref().unwrap_or("")),
+                answer_value
+            )
+        })
+        .collect()
+}
+
+fn near_signature(question: &utils::Question) -> String {
+    let mut parts = vec![
+        question.sentence.as_str(),
+        question.prerequisites.as_deref().unwrap_or(""),
+    ];
+    for sub in &question.sub_questions {
+        parts.push(sub.sentence.as_deref().unwrap_or(""));
+        for option in &sub.select_answer {
+            parts.push(&option.value);
+        }
+    }
+    normalize_compact(&parts.join("|"))
+}
+
+fn normalize_compact(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    *c,
+                    '（' | '）'
+                        | '('
+                        | ')'
+                        | '＿'
+                        | '_'
+                        | '★'
+                        | '。'
+                        | '、'
+                        | ','
+                        | '.'
+                        | '・'
+                        | '|'
+                        | ':'
+                        | '：'
+                        | '「'
+                        | '」'
+                        | '『'
+                        | '』'
+                )
+        })
+        .collect()
+}
+
+fn near_threshold(level: &str) -> f64 {
+    match level {
+        "n5" => 0.88,
+        "n4" => 0.90,
+        "n3" => 0.92,
+        "n2" => 0.94,
+        "n1" => 0.95,
+        _ => 0.92,
+    }
+}
+
+fn length_similarity_ceiling(left: &str, right: &str) -> f64 {
+    let left_len = left.chars().count();
+    let right_len = right.chars().count();
+    let max_len = left_len.max(right_len);
+    if max_len == 0 {
+        return 1.0;
+    }
+    let min_len = left_len.min(right_len);
+    min_len as f64 / max_len as f64
+}
+
+fn normalized_similarity(left: &str, right: &str) -> f64 {
+    let left_chars = left.chars().collect::<Vec<_>>();
+    let right_chars = right.chars().collect::<Vec<_>>();
+    let max_len = left_chars.len().max(right_chars.len());
+    if max_len == 0 {
+        return 1.0;
+    }
+    let distance = levenshtein(&left_chars, &right_chars);
+    1.0 - (distance as f64 / max_len as f64)
+}
+
+fn levenshtein(left: &[char], right: &[char]) -> usize {
+    if left.is_empty() {
+        return right.len();
+    }
+    if right.is_empty() {
+        return left.len();
+    }
+
+    let mut prev = (0..=right.len()).collect::<Vec<_>>();
+    let mut curr = vec![0; right.len() + 1];
+    for (i, left_char) in left.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, right_char) in right.iter().enumerate() {
+            let cost = usize::from(left_char != right_char);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+
+    prev[right.len()]
 }
 
 fn build_prompt_base(level: &str) -> Result<String, String> {
@@ -277,10 +597,10 @@ JSON配列のみを出力してください。"#,
 fn category_extra_contract(level_upper: &str, _cat_id: u32, cat_name: &str) -> String {
     let mut lines = Vec::new();
     if level_upper == "N5" {
-        lines.push("N5では、読ませる漢字問題以外はひらがな中心にしてください。読解本文・聴解台本・選択肢で漢字を多用しないでください。".to_string());
-        lines.push("N5では会社・会議・書類・上司・部下などのビジネス場面を避け、家族・学校・店・駅・友だちなど身近な場面にしてください。".to_string());
+        lines.push("N5では、漢字読み・表記カテゴリ以外は、親Question全体の漢字数を20字未満にしてください。迷う語は必ずひらがなで書いてください。".to_string());
+        lines.push("N5では読解本文・聴解台本・選択肢を短くし、会社・会議・書類・上司・部下・資料・報告・提出・確認・連絡などのビジネス語とビジネス場面を禁止します。家族・学校・店・駅・友だちなど身近な場面にしてください。".to_string());
     } else if level_upper == "N4" {
-        lines.push("N4では漢字を使いすぎず、初級後半として自然な短い文を中心にしてください。長い本文でも未習漢字語の連続は避けてください。".to_string());
+        lines.push("N4では、漢字読み・表記カテゴリ以外は、親Question全体の漢字数を80字未満にしてください。初級後半として自然な短い文を中心にし、未習漢字語の連続は避けてください。".to_string());
     }
     if cat_name.contains("課題理解")
         || cat_name.contains("ポイント理解")
@@ -319,6 +639,34 @@ fn annotate_generated_by(value: &mut serde_json::Value, model: &str) {
             }
         }
     }
+}
+
+fn repair_common_json_typos(text: &str) -> String {
+    let mut repaired = text.to_string();
+    for key in ["1", "2", "3", "4"] {
+        let replacements = [
+            (
+                format!("\"key\": \"{}\": \"", key),
+                format!("\"key\": \"{}\", \"value\": \"", key),
+            ),
+            (
+                format!("\"key\":\"{}\":\"", key),
+                format!("\"key\":\"{}\",\"value\":\"", key),
+            ),
+            (
+                format!("\"key\": \"{}\":\"", key),
+                format!("\"key\": \"{}\", \"value\":\"", key),
+            ),
+            (
+                format!("\"key\":\"{}\": \"", key),
+                format!("\"key\":\"{}\", \"value\": \"", key),
+            ),
+        ];
+        for (needle, replacement) in replacements {
+            repaired = repaired.replace(&needle, &replacement);
+        }
+    }
+    repaired
 }
 
 fn safe_filename(name: &str) -> String {
