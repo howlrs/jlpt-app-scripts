@@ -9,7 +9,6 @@ use google_generative_ai_rs::v1::{
 use log::{error, info};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
-    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -61,6 +60,9 @@ pub struct Question {
     pub prerequisites: Option<String>,
     pub sub_questions: Vec<SubQuestion>,
 
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_meta: Option<QuestionQualityMeta>,
+
     /// 生成に使用したAIモデル名（品質追跡用）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generated_by: Option<String>,
@@ -85,6 +87,8 @@ impl<'de> Deserialize<'de> for Question {
             sentence: String,
             prerequisites: Option<String>,
             sub_questions: Vec<SubQuestion>,
+            #[serde(default)]
+            quality_meta: Option<QuestionQualityMeta>,
             #[serde(default)]
             generated_by: Option<String>,
         }
@@ -113,6 +117,7 @@ impl<'de> Deserialize<'de> for Question {
             sentence: helper.sentence,
             prerequisites: helper.prerequisites,
             sub_questions: helper.sub_questions,
+            quality_meta: helper.quality_meta,
             generated_by: helper.generated_by,
         })
     }
@@ -171,6 +176,14 @@ impl Question {
 pub struct SelectAnswer {
     pub key: String,
     pub value: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct QuestionQualityMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_sentence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub star_term: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -545,18 +558,26 @@ pub const SYSTEM_INSTRUCTION: &str = r#"あなたはJLPT（日本語能力試験
 13. N5/N4 (初級) では選択肢は短く揃えること。
     全選択肢の文字数差が 5 以内、最長でも 12 文字以内を目安とする。
     「〜してあります」「〜ているところです」等の複合文法はN3以上なので初級では避けること。
+14. N5では、漢字は「日・本・人・学校・先生・友達・電車・時間」など最小限の基本語に限る。
+    読解本文・聴解台本・選択肢では、N5学習者が未習の漢字語を多用しない。
+    不自然に漢字が多い文は失格。必要ならひらがなで書くこと。
 
 【品質検証要件（実データで繰り返し発見された致命的欠陥）】
-14. 正解の一意性を出力前に自己確認すること。
+15. 正解の一意性を出力前に自己確認すること。
     「から」vs「ので」「ために」vs「のに」のように両方成立する選択肢は禁止。
     正解以外の 3 つについて「なぜ不正解か」を内部で説明できる場合のみ出力。
-15. 読解・聴解問題 (category=10-17) では、parent.prerequisites に本文/会話を必ず含め、
+16. 読解・聴解問題 (category=10-17) では、parent.prerequisites に本文/会話を必ず含め、
     正解は本文から直接導出できるものに限る。本文にない事実を正解にしない。
-16. 並び替え問題 (category=9) では、select_answer の value に必ず実際の語句を入れる。
-    value を "1"/"2"/"3"/"4" のような数字だけにしない。正解 key の並びで文が成立すること。
-17. 漢字読み問題 (category=2) では sub.sentence に必ず読みを問う漢字を含める。
+    聴解では「男：」「女：」「A：」「B：」などの発話者つき台本、または明確な状況説明を必ず入れる。
+    「次の問題を聞いて」だけの prerequisites なし問題は禁止。
+17. 並び替え問題 (category=9) では、select_answer の value に必ず実際の語句を入れる。
+    value を "1"/"2"/"3"/"4" のような数字だけ、または "2 3 1 4" のような順序列にしない。
+    quality_meta.completed_sentence と quality_meta.star_term を必ず含めること。
+    answer は quality_meta.star_term と完全一致する value の key にすること。
+18. 漢字読み問題 (category=2) では sub.sentence に必ず読みを問う漢字を含める。
     括弧内は空欄にせず、読み方を問いたい漢字を明示する（例：「わたしの（国）は〜」）。
-18. 選択肢の品詞を統一すること。い形容詞とな形容詞の混在、動詞と名詞の混在は禁止。"#;
+19. 選択肢の品詞を統一すること。い形容詞とな形容詞の混在、動詞と名詞の混在は禁止。
+20. 日本語として自然な助詞・語順にすること。「てにをは」が不自然、直訳調、説明不足の文は出力しない。"#;
 
 /// フォールバックモデル付きリトライでGemini APIにリクエスト
 #[allow(unused)]

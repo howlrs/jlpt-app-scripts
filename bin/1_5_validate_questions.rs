@@ -4,6 +4,7 @@ use log::{info, warn};
 use serde::{Deserialize, Serialize};
 
 mod utils;
+mod quality_contracts;
 use crate::utils::{
     read_questions_from_stage, write_file, write_questions_to_stage, level_dir,
     Question, LEVELS, STAGE_1_OUTPUT, STAGE_1_5_VALIDATED, STAGE_1_5_REJECTED,
@@ -277,6 +278,8 @@ fn validate_question(question: &Question) -> Vec<String> {
             }
         }
     }
+
+    reasons.extend(quality_contracts::validate_quality_contracts(question));
 
     reasons
 }

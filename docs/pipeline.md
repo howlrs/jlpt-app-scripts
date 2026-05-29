@@ -84,14 +84,26 @@ cargo run --bin create_targeted
 
 ---
 
-### Script 1.5: バリデーション
+### Script 1.5: バリデーション / Quality Contracts
 
-**機能:** パース済みデータの構造検証
+**機能:** パース済みデータの構造検証とカテゴリ別品質契約の検証
 
 **処理内容:**
 1. `1_parsed.json` を読込
 2. 必須フィールドの存在確認、型チェック
-3. 検証済みデータを `1_5_validated.json` に保存
+3. `bin/quality_contracts.rs` のカテゴリ別 Quality Contract を適用
+4. 検証済みデータを `1_5_validated.json` に保存
+5. 拒否データと理由を `1_5_rejected.json` に保存
+
+**主な Quality Contract:**
+
+- N5/N4 の漢字過多・ビジネス場面混入を拒否
+- 読解カテゴリは `prerequisites` の本文を必須化
+- 聴解カテゴリは会話台本または状況説明を必須化
+- `文の文法2 (cat=9)` は `quality_meta.completed_sentence` と `quality_meta.star_term` を必須化し、`answer` と `quality_meta.star_term` の一致を検証
+- `★` 自体や `2 3 1 4` のような順序列が選択肢に入る問題を拒否
+
+詳細は `docs/quality-contracts.md` を参照。
 
 ---
 

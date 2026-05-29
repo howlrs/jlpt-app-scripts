@@ -18,6 +18,11 @@ path = "bin/0_create_questions.rs"
 name = "create_targeted"
 path = "bin/0_create_targeted.rs"
 
+# NewLevel 置き換え候補を各レベル×各カテゴリで生成
+[[bin]]
+name = "create_new_level_questions"
+path = "bin/0_create_new_level_questions.rs"
+
 # AI生成データを型にバインドして保存する
 [[bin]]
 name = "json_read_to_struct"
@@ -90,6 +95,51 @@ path = "bin/99_normalize_levels.rs"
 [[bin]]
 name = "report_duplicates"
 path = "bin/99_report_duplicates.rs"
+
+# Firestore 既存問題を生成改善用コーパスとしてエクスポート (読み取り専用)
+[[bin]]
+name = "export_firestore_corpus"
+path = "bin/98_export_firestore_corpus.rs"
+
+# Firestore 既存問題のカテゴリ正規化レポート/適用
+[[bin]]
+name = "normalize_question_categories"
+path = "bin/98_normalize_question_categories.rs"
+
+# Firestore 既存問題のカテゴリ要レビュー分を分類 (読み取り専用)
+[[bin]]
+name = "classify_category_review"
+path = "bin/98_classify_category_review.rs"
+
+# Firestore 既存問題のカテゴリ要レビュー分を Gemini で判定 (読み取り専用)
+[[bin]]
+name = "llm_classify_category_review"
+path = "bin/98_llm_classify_category_review.rs"
+
+# Firestore 既存問題のカテゴリ判定結果を適用計画化/反映
+[[bin]]
+name = "apply_category_review_decisions"
+path = "bin/98_apply_category_review_decisions.rs"
+
+# Firestore N5 既存問題の品質監査/隔離
+[[bin]]
+name = "audit_n5_quality"
+path = "bin/98_audit_n5_quality.rs"
+
+# Firestore N5 active 問題を Gemini で自然性/レベル監査
+[[bin]]
+name = "llm_audit_n5_quality"
+path = "bin/98_llm_audit_n5_quality.rs"
+
+# NewLevel 生成セットを投入前に検証
+[[bin]]
+name = "validate_new_level_set"
+path = "bin/98_validate_new_level_set.rs"
+
+# NewLevel 生成セットから検証NG行を除去
+[[bin]]
+name = "prune_new_level_set"
+path = "bin/98_prune_new_level_set.rs"
 
 # dedup レポート適用 (破壊的 one-shot)
 [[bin]]

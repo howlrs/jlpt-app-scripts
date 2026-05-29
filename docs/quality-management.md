@@ -32,6 +32,24 @@ JLPT問題の品質を継続的に維持・向上するための仕組み。重�
 
 ## 品質チェック項目
 
+### 生成パイプライン側の事前ゲート
+
+新規生成データは Firestore 投入前に `validate_questions` の Quality Contract を通す。
+詳細仕様は `docs/quality-contracts.md`。
+
+| カテゴリ | チェック項目 | 検出方法 | 扱い |
+|---------|------------|---------|------|
+| 共通 | 汎用指示だけの設問 | `quality.common.generic_instruction_only` | reject |
+| 共通 | `★` が選択肢に混入 | `quality.common.star_as_option` | reject |
+| 共通 | `2 3 1 4` 等の順序列が選択肢 | `quality.common.order_sequence_as_option` | reject |
+| N5/N4 | 漢字過多 | `quality.beginner.too_many_kanji` | reject |
+| N5/N4 | ビジネス・抽象場面 | `quality.beginner.business_or_abstract_context` | reject |
+| 文の文法2 | `quality_meta` の完成文・星語句メタ情報不足 | `quality.grammar2.*_contract` | reject |
+| 文の文法2 | answer と 星の語句の不一致 | `quality.grammar2.answer_does_not_match_star_term` | reject |
+| 読解 | 本文不足 | `quality.reading.missing_or_short_text` | reject |
+| 聴解 | 台本・状況説明不足 | `quality.listening.missing_script_or_situation` | reject |
+| 発話表現 | 場面不足 | `quality.speaking.missing_situation` | reject |
+
 ### 自動検出（monitor_quality エンドポイント）
 
 | カテゴリ | チェック項目 | 検出方法 | 削除対象 |

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use log::{info, warn};
+use unicode_normalization::UnicodeNormalization;
 
 mod utils;
 #[path = "dedup_common.rs"]
@@ -46,12 +47,25 @@ fn main() {
         let mut seen_keys: HashSet<String> = HashSet::new();
         let mut deduplicated: Vec<Question> = Vec::new();
         let mut removed_as_dup = 0usize;
+        let mut removed_as_structural_dup = 0usize;
         let mut excluded_numeric = 0usize;
         let mut invalid = 0usize;
 
         for question in questions {
             let mut kept_subs = Vec::new();
             for sub_q in question.sub_questions {
+                let structural_key = structural_dedup_key(
+                    level_id_from_loop,
+                    question.category_id.as_deref().unwrap_or("0"),
+                    &question.sentence,
+                    question.prerequisites.as_deref().unwrap_or(""),
+                    sub_q.sentence.as_deref().unwrap_or(""),
+                    &sub_q.select_answer
+                        .iter()
+                        .map(|sa| (sa.key.clone(), sa.value.clone()))
+                        .collect::<Vec<_>>(),
+                    &sub_q.answer,
+                );
                 let sub_like = SubLike {
                     options: sub_q.select_answer.iter()
                         .map(|sa| (sa.key.clone(), sa.value.clone()))
@@ -64,7 +78,12 @@ fn main() {
                             removed_as_dup += 1;
                             continue;
                         }
+                        if seen_keys.contains(&structural_key) {
+                            removed_as_structural_dup += 1;
+                            continue;
+                        }
                         seen_keys.insert(key);
+                        seen_keys.insert(structural_key);
                         kept_subs.push(sub_q);
                     }
                     Err(KeySkipReason::NumericPlaceholder) => {
@@ -90,13 +109,14 @@ fn main() {
 
         let remaining_sub: usize = deduplicated.iter().map(|q| q.sub_questions.len()).sum();
         info!(
-            "[{}] questions: {} → {}, sub_questions: {} → {} (重複除外={}, 数字選択肢スキップ={}, 不正データスキップ={})",
+            "[{}] questions: {} → {}, sub_questions: {} → {} (重複除外={}, 構造重複除外={}, 数字選択肢スキップ={}, 不正データスキップ={})",
             level,
             original_count,
             deduplicated.len(),
             original_sub_count,
             remaining_sub,
             removed_as_dup,
+            removed_as_structural_dup,
             excluded_numeric,
             invalid,
         );
@@ -108,4 +128,43 @@ fn main() {
     }
 
     info!("done, elapsed: {:?}", start.elapsed());
+}
+
+fn structural_dedup_key(
+    level_id: u32,
+    category_id: &str,
+    parent_sentence: &str,
+    parent_prerequisites: &str,
+    sub_sentence: &str,
+    options: &[(String, String)],
+    answer: &str,
+) -> String {
+    let answer_value = options
+        .iter()
+        .find(|(key, _)| key == answer)
+        .map(|(_, value)| normalize_for_similarity(value))
+        .unwrap_or_default();
+    format!(
+        "STRUCT|L{}|C{}|P{}|R{}|S{}|A{}",
+        level_id,
+        category_id,
+        normalize_for_similarity(parent_sentence),
+        normalize_for_similarity(parent_prerequisites),
+        normalize_for_similarity(sub_sentence),
+        answer_value
+    )
+}
+
+fn normalize_for_similarity(s: &str) -> String {
+    s.nfkc()
+        .collect::<String>()
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    *c,
+                    '（' | '）' | '(' | ')' | '＿' | '_' | '★' | '。' | '、' | ',' | '.' | '・'
+                )
+        })
+        .collect()
 }
