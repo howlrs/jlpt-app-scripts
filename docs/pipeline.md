@@ -189,6 +189,30 @@ L{level_id}|OPT[{sorted_normalized_values}]|ANS[{normalized_answer_value}]
 
 ---
 
+### Script 99n: `import_new_level_dataset` (99_import_new_level_dataset.rs)
+
+**機能:** NewLevel 候補セットを既存問題を削除せず Firestore `questions` に追加投入
+
+**処理内容:**
+1. `output/new_level/questions/{level}/cat_*.json` を読込
+2. Quality Contract を再検証
+3. 各問題に `dataset` と `quality_status = approved` を付与
+4. deterministic なドキュメントIDで `questions` に追加投入
+5. `reports/new_level_import.json` に投入サマリを保存
+
+**使用方法:**
+
+```bash
+NEW_LEVEL_DATASET=new_level_20260529 cargo run --bin import_new_level_dataset
+NEW_LEVEL_DATASET=new_level_20260529 cargo run --bin import_new_level_dataset -- --execute
+```
+
+デフォルトは dry-run。既存問題は削除しない。backend 側の `QUESTION_DATASET`
+を `new_level_20260529` にすると新問題のみ配信し、`legacy` または未設定に戻すと
+現行問題へスイッチバックできる。
+
+---
+
 ### Script 99b: `categories_to_database` (99_categories_to_database.rs)
 
 **機能:** カテゴリメタデータのFirestore投入
@@ -261,6 +285,7 @@ cargo run --bin numbering                # 3. ID採番
 cargo run --bin leveling                 # 4. レベル正規化
 cargo run --bin categories_to_meta       # 5. カテゴリ抽出
 cargo run --bin questions_to_database    # 99a. 問題DB投入
+cargo run --bin import_new_level_dataset # 99n. NewLevel dataset追加投入(dry-run)
 cargo run --bin categories_to_database   # 99b. カテゴリDB投入
 ```
 

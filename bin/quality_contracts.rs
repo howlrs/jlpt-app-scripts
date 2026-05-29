@@ -379,6 +379,8 @@ mod tests {
             }],
             quality_meta,
             generated_by: None,
+            dataset: None,
+            quality_status: None,
         }
     }
 }

@@ -26,11 +26,17 @@ Firestore records use these quality fields:
 
 | Field | Meaning |
 | --- | --- |
+| `dataset = new_level_YYYYMMDD` | Additive replacement candidate set |
+| missing `dataset` or `dataset = legacy` | Current legacy set; kept for switchback |
+| `quality_status = approved` | Passed deterministic gates and eligible for delivery |
 | `quality_status = quarantine` | Known bad or disabled from delivery |
 | `quality_status = needs_human_review` | Unclear quality; disabled from delivery |
-| missing `quality_status` | Active candidate |
+| missing `quality_status` | Legacy active candidate unless quarantined elsewhere |
 
-The backend excludes `quarantine` and `needs_human_review`.
+The backend excludes `quarantine` and `needs_human_review`. Delivery also respects
+`QUESTION_DATASET`: unset or `legacy` serves legacy rows; `new_level_20260529`
+serves only rows from that dataset. Switchback is therefore an environment change,
+not a destructive Firestore operation.
 
 ## Pipeline Gates
 

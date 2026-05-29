@@ -141,6 +141,11 @@ path = "bin/98_validate_new_level_set.rs"
 name = "prune_new_level_set"
 path = "bin/98_prune_new_level_set.rs"
 
+# NewLevel 生成セットを dataset 付きで Firestore に追加投入
+[[bin]]
+name = "import_new_level_dataset"
+path = "bin/99_import_new_level_dataset.rs"
+
 # dedup レポート適用 (破壊的 one-shot)
 [[bin]]
 name = "apply_dedup"
