@@ -135,6 +135,8 @@ fn read_level_questions(level: &str, dataset: &str) -> Result<Vec<utils::Questio
                 ));
             }
 
+            question.level_id = level_id(level)?;
+            question.level_name = level.to_string();
             question.dataset = Some(dataset.to_string());
             question.quality_status = Some("approved".to_string());
             if question.id.is_none() {
@@ -152,6 +154,16 @@ fn read_level_questions(level: &str, dataset: &str) -> Result<Vec<utils::Questio
     }
 
     Ok(out)
+}
+
+fn level_id(level: &str) -> Result<u32, String> {
+    level
+        .strip_prefix('n')
+        .ok_or_else(|| format!("invalid level '{}'", level))
+        .and_then(|s| {
+            s.parse::<u32>()
+                .map_err(|e| format!("invalid level '{}': {}", level, e))
+        })
 }
 
 fn sanitize_id(value: &str) -> String {
