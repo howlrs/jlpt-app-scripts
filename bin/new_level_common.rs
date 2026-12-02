@@ -159,3 +159,22 @@ pub fn expected_total(profile: Option<&str>, override_target: Option<usize>) -> 
         .map(|(level, cats)| target_per_category(level, profile, override_target) * cats.len())
         .sum()
 }
+
+/// Firestore document id of a NewLevel row. It is derived from the row's position
+/// in its source file, so those files must not be reordered or pruned after import.
+pub fn question_doc_id(dataset: &str, level: &str, file_stem: &str, index: usize) -> String {
+    format!(
+        "{}__{}__{}__q{:02}",
+        sanitize_id(dataset),
+        level,
+        sanitize_id(file_stem),
+        index + 1
+    )
+}
+
+pub fn sanitize_id(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}

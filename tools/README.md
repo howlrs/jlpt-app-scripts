@@ -1,6 +1,15 @@
 # tools/
 
-運用監視・診断用のシェルスクリプト群。
+運用監視・診断用のスクリプトと、出題データを作るためのスクリプト。
+
+| スクリプト | 用途 |
+|-----------|------|
+| `health_check.sh` | 運用監視（下記） |
+| `publish_snapshot.sh` | 配信してよい行を切り出し、backend の `data/questions.json.gz` を更新する |
+| `agy_generate.py` | agy（Google のサブスクリプション）で問題を新規作成し、機械検査を通過した行だけを元ファイルに追記する |
+| `review.py` | 1問ずつの採点（2モデル）の束づくり・結果の取り込み・進み具合の表示 |
+
+出題データの流れと採点の基準は [docs/quality-contracts.md](../docs/quality-contracts.md)。
 
 ## health_check.sh
 

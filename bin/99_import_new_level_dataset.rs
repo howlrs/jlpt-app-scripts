@@ -6,6 +6,7 @@ use log::{error, info, warn};
 use serde::Serialize;
 use std::{collections::BTreeMap, env, fs, path::PathBuf};
 
+mod new_level_common;
 mod quality_contracts;
 mod utils;
 
@@ -140,12 +141,8 @@ fn read_level_questions(level: &str, dataset: &str) -> Result<Vec<utils::Questio
             question.dataset = Some(dataset.to_string());
             question.quality_status = Some("approved".to_string());
             if question.id.is_none() {
-                question.id = Some(format!(
-                    "{}__{}__{}__q{:02}",
-                    sanitize_id(dataset),
-                    level,
-                    sanitize_id(&file_stem),
-                    idx + 1
+                question.id = Some(new_level_common::question_doc_id(
+                    dataset, level, &file_stem, idx,
                 ));
             }
         }
@@ -164,13 +161,6 @@ fn level_id(level: &str) -> Result<u32, String> {
             s.parse::<u32>()
                 .map_err(|e| format!("invalid level '{}': {}", level, e))
         })
-}
-
-fn sanitize_id(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect()
 }
 
 fn write_report(report: &ImportReport) {

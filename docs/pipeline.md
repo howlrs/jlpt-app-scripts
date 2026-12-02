@@ -240,7 +240,48 @@ STRICT_NEAR_DUP=1 NEW_LEVEL_TARGET_PROFILE=balanced_10x cargo run --bin validate
 
 投入前は `validate_new_level_set` と `validate_new_level_uniqueness` の両方を通す。
 不合格行を除外する場合は `cargo run --bin prune_new_level_set` を実行し、必要分を
-再生成してから再検証する。
+再生成してから再検証する。`prune_new_level_set` は元ファイルを書き換えるので、
+**投入済みのセットには使わない**（ドキュメントIDはファイル内の位置から決まる）。
+
+---
+
+### Script 98c: `curate_new_level_set` / `tools/publish_snapshot.sh`
+
+**機能:** 投入済みの NewLevel セットから、配信してよい行だけを切り出す（元ファイルは変更しない）
+
+**処理内容:**
+1. `curation/new_level_overrides.json` の手修正・除外を適用
+2. Quality Contract（形式の検査を含む）に通らない行を除外
+3. `CURATE_POLICY` に従い、信頼できる生成元以外の行を除外
+4. カテゴリをまたいだ重複・類似を除外
+5. `output/new_level/curated/<dataset>.json` と `reports/new_level_curation.json` を出力
+
+**使用方法:**
+
+```bash
+cargo run --bin curate_new_level_set          # 切り出しのみ
+tools/publish_snapshot.sh                     # 切り出し + backend の data/questions.json.gz を更新
+cargo run --bin apply_new_level_curation      # 外した行を Firestore で quarantine に (dry-run)
+```
+
+**問題を増やすとき**（詳細は quality-contracts.md の "Review" と "Growing the set"）:
+
+```bash
+python3 tools/agy_generate.py plan                      # レベル・カテゴリごとの不足数
+python3 tools/agy_generate.py generate n3 8 35          # agy で新規作成 → 機械検査を通過した行だけ残す
+python3 tools/agy_generate.py append n3_cat08           # 元ファイルの末尾に追記（ここで ID が決まる）
+CURATE_POLICY=all_passing cargo run --bin curate_new_level_set
+python3 tools/review.py pending first                   # 未採点の行を採点用の束にする
+#   束を prompts/review_judge.md と一緒に採点モデルへ渡し、結果を merge で取り込む
+python3 tools/review.py merge claude-sonnet <結果.jsonl>
+python3 tools/review.py pending second --exclude-judge claude-sonnet
+python3 tools/review.py merge gemini-4 <結果.jsonl>     # 2つの採点モデルが合格とした行だけが承認される
+tools/publish_snapshot.sh                               # 承認済みの行を含めてスナップショットを作り直す
+```
+
+backend は `data/questions.json.gz` をバイナリに組み込んで配信する。配信内容が変わるのは
+backend をデプロイしたときで、Firestore を書き換えたときではない。
+詳細は [quality-contracts.md](./quality-contracts.md) の "Curation: What Is Served"。
 
 ---
 
