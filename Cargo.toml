@@ -151,6 +151,21 @@ path = "bin/98_validate_new_level_uniqueness.rs"
 name = "prune_new_level_set"
 path = "bin/98_prune_new_level_set.rs"
 
+# 問題の JSON ファイル1つに Quality Contract を当てて不合格行を出力
+[[bin]]
+name = "check_question_file"
+path = "bin/98_check_question_file.rs"
+
+# NewLevel 生成セットから配信してよい行だけを切り出す (元ファイルは変更しない)
+[[bin]]
+name = "curate_new_level_set"
+path = "bin/98_curate_new_level_set.rs"
+
+# 切り出しで外した行を Firestore 上で quarantine にする (dry-run 既定)
+[[bin]]
+name = "apply_new_level_curation"
+path = "bin/99_apply_new_level_curation.rs"
+
 # NewLevel 生成セットを dataset 付きで Firestore に追加投入
 [[bin]]
 name = "import_new_level_dataset"

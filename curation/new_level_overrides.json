@@ -1,0 +1,394 @@
+[
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_03___q01",
+    "note": "選択肢3と4が同じ「安全」で正解が2つあった。3が正解なので4を誤答に直す",
+    "set_option": {
+      "key": "4",
+      "value": "案全"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_03___q02",
+    "note": "選択肢1と2が同じ「注意」で正解が2つあった。1が正解なので2を誤答に直す",
+    "set_option": {
+      "key": "2",
+      "value": "注位"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_17___q01",
+    "note": "設問文が存在しない（　　）を指していた",
+    "set_instruction": "次の話を聞いて、質問に対する答えとして最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_17___q02",
+    "note": "設問文が存在しない（　　）を指していた",
+    "set_instruction": "次の話を聞いて、質問に対する答えとして最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_17___q03",
+    "note": "設問文が存在しない（　　）を指していた",
+    "set_instruction": "次の話を聞いて、質問に対する答えとして最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_17___q04",
+    "note": "設問文が存在しない（　　）を指していた",
+    "set_instruction": "次の話を聞いて、質問に対する答えとして最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_09_2__q05",
+    "note": "完成文の控えに問題文にない語句（わが社は）が入っていた。問題と正解は正しい",
+    "set_completed_sentence": "新製品の 開発を 契機に 海外への 進出を 決めた。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_19___q06",
+    "note": "「おtoこ」の打ち間違い",
+    "replace_text": {
+      "from": "おtoこ",
+      "to": "おとこ"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_19___q07",
+    "note": "「おtoこ」の打ち間違い",
+    "replace_text": {
+      "from": "おtoこ",
+      "to": "おとこ"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_19___q08",
+    "note": "「おtoこ」の打ち間違い",
+    "replace_text": {
+      "from": "おtoこ",
+      "to": "おとこ"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_12___q03",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "特有 of 慣用表現",
+      "to": "特有の慣用表現"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_14___q10",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "日常 of 営み",
+      "to": "日常の営み"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_12___q09",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "仕事 of 効率化",
+      "to": "仕事の効率化"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_12___q10",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "紙 of ノート",
+      "to": "紙のノート"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_17___q05",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "会議 of 資料",
+      "to": "会議の資料"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_11___q06",
+    "note": "「の」が英語の of になっていた",
+    "replace_text": {
+      "from": "料理教室 of クラス",
+      "to": "料理教室のクラス"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_12___q06",
+    "note": "「行きました」の脱字",
+    "replace_text": {
+      "from": "行しました",
+      "to": "行きました"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_14___q09",
+    "note": "選択肢の誤字（本文は「創造性の本質」）",
+    "replace_text": {
+      "from": "創造推移",
+      "to": "創造性"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_14___q09",
+    "note": "問いの末尾に不要な空欄が残っていた",
+    "replace_text": {
+      "from": "最も適当なものは（　　）である。",
+      "to": "最も適当なものはどれか。"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_18___q07",
+    "note": "「そうなんだ」の脱字",
+    "replace_text": {
+      "from": "そうんだ",
+      "to": "そうなんだ"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_17___q04",
+    "note": "「レンタサイクル」の脱字",
+    "replace_text": {
+      "from": "レンタサイル",
+      "to": "レンタサイクル"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_13___q01",
+    "note": "助詞の誤り",
+    "replace_text": {
+      "from": "元気がもらった",
+      "to": "元気をもらった"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_07___q05",
+    "note": "「スマートフォン」の誤記",
+    "replace_text": {
+      "from": "スマート本",
+      "to": "スマートフォン"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_15___q01",
+    "note": "読点の重複",
+    "replace_text": {
+      "from": "で,、",
+      "to": "で、"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_19___q10",
+    "note": "場面の説明に話者ラベルが付いていた",
+    "replace_text": {
+      "from": "女：大学の講義で、第二言語習得の教授が話しています。",
+      "to": "【場面】大学の講義で、第二言語習得の教授が話しています。"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_13___q01",
+    "note": "開催日（11月15日・日曜日）と曜日が合っていなかった",
+    "replace_text": {
+      "from": "11月10日（水曜日）",
+      "to": "11月10日（火曜日）"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_15___q08",
+    "note": "設問文が崩れていた（「後の問いに入る」）",
+    "set_instruction": "次の募集要項を読んで、後の問いの（　　）に入る最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_14___q01",
+    "note": "設問文が崩れていた（「何かを伝えるための」）",
+    "set_instruction": "次の文章を読んで、後の問いに対する答えとして最も適当なものを、1・2・3・4から一つ選びなさい。"
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_15___q04",
+    "note": "プランの選び方が書かれておらず、20,000円も成立していた",
+    "replace_text": {
+      "from": "高橋さんが今月中に新規入会する場合、",
+      "to": "高橋さんが今月中に、支払いが最も安くなるプランで新規入会する場合、"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_15___q05",
+    "note": "どの割引を使うかが書かれておらず、11,000円も成立していた",
+    "replace_text": {
+      "from": "リンさんが3カ月利用する場合、",
+      "to": "リンさんが最も得になる割引を使って3カ月利用する場合、"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_10___q10",
+    "note": "選択肢2「出さなければ」と3「出さないと」がどちらも正解になっていた",
+    "set_option": {
+      "key": "3",
+      "value": "出さないで"
+    }
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_09_2__q04",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_09_2__q04",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_09_2__q05",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_09_2__q07",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_09_2__q09",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_09_2__q10",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_09_2__q03",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_09_2__q04",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_09_2__q09",
+    "note": "語順が2通り成立し、★に入る語が1つに決まらない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_09_2__q03",
+    "note": "並べ替えても自然な文にならない（兄が何を好きかが欠けている）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_09_2__q06",
+    "note": "正解が逆（自然な語順は「生活用水はおろか飲料水さえ」）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_10___q09",
+    "note": "どの選択肢も「社会に出て」に接続しない",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_05___q02",
+    "note": "正解として成立する選択肢が複数ある（疲弊／衰退）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_05___q05",
+    "note": "正解として成立する選択肢が複数ある（急務／焦眉）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_05___q08",
+    "note": "正解として成立する選択肢が複数ある（疎遠／希薄）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_08_1__q02",
+    "note": "正解として成立する選択肢が複数ある（を禁じ得ない／に堪えない）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_08_1__q06",
+    "note": "正解として成立する選択肢が複数ある（がてら／がてらに）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_10___q02",
+    "note": "正解として成立する選択肢が複数ある（魅了せずにはおかない／魅了してやまない）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n2__cat_10___q04",
+    "note": "正解として成立する選択肢が複数ある（以上は／限りは（どちらも不自然））",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_08_1__q09",
+    "note": "正解として成立する選択肢が複数ある（返す／返さなければならない）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_10___q05",
+    "note": "正解として成立する選択肢が複数ある（ほとんどなかった／すこししかなかった）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_04___q09",
+    "note": "正解として成立する選択肢が複数ある（ねつ／せき）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_04___q09",
+    "note": "正解として成立する選択肢が複数ある（あらいます／かたづけます）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_06___q02",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・3・4）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_06___q10",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・4）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n5__cat_06___q05",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・3）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_22___q03",
+    "note": "正解として成立する選択肢が複数ある（敬語表現の選択肢1・3・4）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_22___q04",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・3）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_22___q08",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・2・4）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n1__cat_22___q09",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・2・3）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_20___q03",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・4）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n4__cat_19___q04",
+    "note": "正解として成立する選択肢が複数ある（選択肢1・2）",
+    "exclude": true
+  },
+  {
+    "id": "new_level_20260529_balanced10x__n3__cat_17___q10",
+    "note": "正解として成立する選択肢が複数ある（理由が複数述べられている（選択肢3・4））",
+    "exclude": true
+  }
+]

@@ -2,6 +2,11 @@
 //!
 //! Exact and structural duplicates are errors. Near duplicates are warnings by
 //! default; set STRICT_NEAR_DUP=1 to fail on them as well.
+//!
+//! The exact/structural/near_similarity checks compare rows of one category and
+//! include the instruction in the comparison. The `duplicate.*` checks compare
+//! what the learner reads (passage, or stem when there is no passage) across all
+//! categories of a level; see `content_similarity`.
 
 use log::{error, info};
 use serde::Serialize;
@@ -12,6 +17,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
+mod content_similarity;
 mod new_level_common;
 mod quality_contracts;
 mod utils;
@@ -54,6 +60,8 @@ struct UniquenessReport {
     exact_duplicate_groups: usize,
     structural_duplicate_groups: usize,
     near_duplicate_pairs: usize,
+    /// Rows whose content repeats an earlier row of the same level, in any category.
+    content_duplicates: usize,
     by_level: BTreeMap<String, usize>,
     count_issues: Vec<CountIssue>,
     issues: Vec<DuplicateIssue>,
@@ -107,6 +115,8 @@ fn main() {
         strict_near_dup,
     ));
 
+    issues.extend(content_identity_issues(&rows, near_limit, strict_near_dup));
+
     let exact_duplicate_groups = issues
         .iter()
         .filter(|issue| issue.issue_type == "exact_content_signature")
@@ -118,6 +128,10 @@ fn main() {
     let near_duplicate_pairs = issues
         .iter()
         .filter(|issue| issue.issue_type == "near_similarity")
+        .count();
+    let content_duplicates = issues
+        .iter()
+        .filter(|issue| issue.issue_type.starts_with("duplicate."))
         .count();
     let error_count = issues
         .iter()
@@ -139,6 +153,7 @@ fn main() {
         exact_duplicate_groups,
         structural_duplicate_groups,
         near_duplicate_pairs,
+        content_duplicates,
         by_level,
         count_issues,
         issues,
@@ -160,6 +175,7 @@ fn main() {
         report.structural_duplicate_groups
     );
     info!("near_duplicate_pairs: {}", report.near_duplicate_pairs);
+    info!("content_duplicates: {}", report.content_duplicates);
     info!("output: reports/new_level_uniqueness.json");
 
     if report.error_count > 0 {
@@ -358,6 +374,33 @@ fn near_duplicate_issues(
                 }
             }
         }
+    }
+    issues
+}
+
+/// Rows that repeat the content of an earlier row of the same level, whatever
+/// their category. An identical stem or passage is an error; a reworded one is
+/// a warning unless `strict`.
+fn content_identity_issues(rows: &[Row], limit: usize, strict: bool) -> Vec<DuplicateIssue> {
+    let mut issues = Vec::new();
+    let mut index_by_level: HashMap<&str, content_similarity::ContentIndex> = HashMap::new();
+
+    for (idx, row) in rows.iter().enumerate() {
+        let index = index_by_level.entry(row.level.as_str()).or_default();
+        if let Some(duplicate) = index.find_duplicate(&row.question) {
+            if issues.len() < limit {
+                let exact = duplicate.kind.is_exact();
+                issues.push(DuplicateIssue {
+                    issue_type: duplicate.kind.reason().to_string(),
+                    severity: if exact || strict { "error" } else { "warning" }.to_string(),
+                    key: format!("L{}", row.level),
+                    similarity: Some((duplicate.similarity * 10000.0).round() / 10000.0),
+                    rows: vec![rows[duplicate.owner].locator.clone(), row.locator.clone()],
+                });
+            }
+            continue;
+        }
+        index.insert(&row.question, idx);
     }
     issues
 }
