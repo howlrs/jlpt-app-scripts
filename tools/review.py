@@ -27,6 +27,7 @@ first (and run it with the serving policy again before publishing a snapshot).
 import collections
 import datetime
 import glob
+import hashlib
 import json
 import os
 import sys
@@ -35,6 +36,7 @@ DATASET = os.environ.get("NEW_LEVEL_DATASET", "new_level_20260529_balanced10x")
 CURATED = f"output/new_level/curated/{DATASET}.json"
 REVIEWS = "curation/reviews"
 REVIEWED = "curation/new_level_reviewed.json"
+OVERRIDES = "curation/new_level_overrides.json"
 TRUSTED_GENERATORS = set(
     os.environ.get("CURATE_TRUSTED_GENERATORS", "gemini-3.5-flash").split(",")
 )
@@ -58,14 +60,34 @@ def group_of(category):
     return "vocab"
 
 
+def rewrites():
+    """id -> short hash of the text an override gave the row, for rows rewritten by hand."""
+    if not os.path.exists(OVERRIDES):
+        return {}
+    return {
+        entry["id"]: hashlib.sha256(
+            json.dumps(entry["rewrite"], ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()[:12]
+        for entry in json.load(open(OVERRIDES))
+        if "rewrite" in entry
+    }
+
+
 def load_records():
-    """id -> judge -> q_index -> record, over every review file."""
+    """id -> judge -> q_index -> record, over every review file.
+
+    A verdict counts for the text it was given on: once a row is rewritten, the verdicts on
+    its earlier text are left out.
+    """
+    current = rewrites()
     records = collections.defaultdict(lambda: collections.defaultdict(dict))
     for path in sorted(glob.glob(f"{REVIEWS}/*.jsonl")):
         for line in open(path):
             line = line.strip()
             if line:
                 record = json.loads(line)
+                if record.get("rewrite") != current.get(record["id"]):
+                    continue
                 records[record["id"]][record["judge"]][int(record["q_index"])] = record
     return records
 
@@ -155,6 +177,7 @@ def rebuild_reviewed(records):
 
 def merge(judge, paths):
     known = {row["id"]: len(row["sub_questions"]) for row in candidates()}
+    current = rewrites()
     os.makedirs(REVIEWS, exist_ok=True)
     target = f"{REVIEWS}/{datetime.date.today().isoformat()}.jsonl"
     added = skipped = 0
@@ -182,6 +205,8 @@ def merge(judge, paths):
                     "marked_answer": answer.get("marked_answer"),
                     "note": answer.get("note") or "",
                 }
+                if answer["id"] in current:
+                    record["rewrite"] = current[answer["id"]]
                 out.write(json.dumps(record, ensure_ascii=False) + "\n")
                 added += 1
     approved = rebuild_reviewed(load_records())

@@ -195,8 +195,11 @@ overrides -> quality contracts -> keep policy -> duplicate removal
 
 - **Overrides** (`curation/new_level_overrides.json`): hand corrections by document id.
   `replace_text`, `set_option`, `set_instruction`, `set_completed_sentence` fix a row;
-  `exclude` drops a row whose defect has no small fix. Every entry carries a `note` with
-  the reason. An override that no longer matches its row is an error.
+  `exclude` drops a row whose defect has no small fix. `rewrite` replaces the whole
+  question when its form is broken but its point is worth keeping; the row keeps its
+  document id, its `generated_by` becomes the `author` of the new text, and it needs a
+  review like any row of that author. Every entry carries a `note` with the reason. An
+  override that no longer matches its row is an error.
 - **Vetted rows**: a row is vetted when its generator is in `CURATE_TRUSTED_GENERATORS`
   (default `gemini-3.5-flash`) or a review approved it by id in
   `curation/new_level_reviewed.json` (see "Review").
@@ -237,6 +240,10 @@ generator. The prompt is `prompts/review_judge.md`; `tools/review.py` builds the
 
 Rows from a trusted generator are read once the same way; the ones that are not ok are
 looked at by hand and corrected or excluded through the overrides file.
+
+A verdict belongs to the text it was given on. For a rewritten row, `merge` stores a hash
+of the new text with the verdict, and verdicts on any other text of that row are ignored:
+editing the rewrite again sends the row back to both judges.
 
 One judge is not enough: of the rows one judge passed, a second judge of another family
 rejected about a quarter.
@@ -296,6 +303,23 @@ Result under `trusted_only`: 2,472 rows (2,499 sub questions) in 86 level-catego
 
 Thin level-categories (under 15 rows) are mostly 文章の文法, 即時応答 / 発話表現 and the
 five jobs above. Regenerate or review more rows to fill them; do not lower the gates.
+
+### 2026-12-12 Repair of the questions learners marked bad
+
+Learners had marked 68 questions "いまいち" (78 votes). 60 of them belong to this dataset:
+
+- 59 were already out of the served set: the contracts had rejected 43, and 16 had not been
+  approved (11 failed a judge, 4 had not been read, 1 had passed only one judge).
+- 1 was served (`n1__cat_08_1__q03`). Its content is correct; it stays as it is.
+
+All 59 were rewritten through `rewrite` overrides by `claude-opus-5-5`, keeping the category
+and, where the level and the words already in use allowed, the word or pattern. `gemini-4`
+and `claude-sonnet` then judged them: 52 passed both at once, 7 were rewritten again (one of
+them three more times) until both passed. The served set grew from 2,472 to 2,531 rows
+(2,558 sub questions): N1 +41, N2 +2, N3 +1, N4 +10, N5 +5.
+
+The other 8 voted questions are not in this dataset: 7 belong to the legacy set, and 1 no
+longer exists. Votes are not reset by a rewrite, so the admin page still shows the old ones.
 
 ## Legacy Firestore Cleanup
 

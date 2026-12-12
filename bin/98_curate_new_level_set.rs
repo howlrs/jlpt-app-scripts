@@ -157,10 +157,31 @@ struct Override {
     set_completed_sentence: Option<String>,
     #[serde(default)]
     replace_text: Option<TextPatch>,
+    /// Replace the whole question: its form is broken, its point is worth keeping.
+    #[serde(default)]
+    rewrite: Option<Rewrite>,
     /// Drop the row: a review found a defect the contracts cannot see and no
     /// small correction fixes it.
     #[serde(default)]
     exclude: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Rewrite {
+    /// Who wrote the new text. It becomes the row's `generated_by`, so the rewritten
+    /// row is served only after a review, like any other row of that author.
+    author: String,
+    #[serde(default)]
+    instruction: Option<String>,
+    #[serde(default)]
+    passage: Option<String>,
+    sentence: String,
+    options: [String; 4],
+    /// Key of the correct option, "1" to "4".
+    answer: String,
+    /// 文の組み立て only: the sentence with every slot filled.
+    #[serde(default)]
+    completed_sentence: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -444,12 +465,54 @@ fn apply_overrides(rows: &mut [Row], overrides: &[Override]) -> Result<Vec<Strin
             changed = true;
         }
 
+        if let Some(rewrite) = &patch.rewrite {
+            apply_rewrite(question, rewrite)
+                .map_err(|reason| format!("override '{}': {reason}", patch.id))?;
+            changed = true;
+        }
+
         if !changed {
             return Err(format!("override '{}' changes nothing", patch.id));
         }
         applied.push(format!("{}: {}", patch.id, patch.note));
     }
     Ok(applied)
+}
+
+fn apply_rewrite(question: &mut utils::Question, rewrite: &Rewrite) -> Result<(), String> {
+    let [sub] = question.sub_questions.as_mut_slice() else {
+        return Err("only a row with one question can be rewritten".to_string());
+    };
+    let answer_index = ["1", "2", "3", "4"]
+        .iter()
+        .position(|key| *key == rewrite.answer)
+        .ok_or_else(|| format!("answer '{}' is not an option key", rewrite.answer))?;
+
+    sub.sentence = Some(rewrite.sentence.clone());
+    sub.select_answer = rewrite
+        .options
+        .iter()
+        .enumerate()
+        .map(|(idx, value)| utils::SelectAnswer {
+            key: (idx + 1).to_string(),
+            value: value.clone(),
+        })
+        .collect();
+    sub.answer = rewrite.answer.clone();
+    if let Some(instruction) = &rewrite.instruction {
+        question.sentence = instruction.clone();
+    }
+    if let Some(passage) = &rewrite.passage {
+        question.prerequisites = Some(passage.clone());
+    }
+    question.quality_meta = rewrite.completed_sentence.as_ref().map(|completed| {
+        utils::QuestionQualityMeta {
+            completed_sentence: Some(completed.clone()),
+            star_term: Some(rewrite.options[answer_index].clone()),
+        }
+    });
+    question.generated_by = Some(rewrite.author.clone());
+    Ok(())
 }
 
 fn replace_everywhere(question: &mut utils::Question, from: &str, to: &str) -> usize {
@@ -957,5 +1020,41 @@ mod tests {
             "quality.common.instruction_marker_missing(blank)"
         );
         assert_eq!(reason_code("policy.not_vetted"), "policy.not_vetted");
+    }
+
+    #[test]
+    fn a_rewrite_replaces_the_question_and_its_author() {
+        let mut rows = vec![row(
+            "a",
+            "lite",
+            ("9", "文の文法2 (文の組み立て)"),
+            "これ　＿＿＿　＿＿＿　★。",
+        )];
+        let patch = |answer: &str| {
+            serde_json::from_value::<Override>(serde_json::json!({
+                "id": "a",
+                "note": "空所が三つしかなかった",
+                "rewrite": {
+                    "author": "editor",
+                    "sentence": "これ　＿＿＿　＿＿＿　★　＿＿＿　です。",
+                    "options": ["の", "は", "わたし", "ほん"],
+                    "answer": answer,
+                    "completed_sentence": "これはわたしのほんです。",
+                },
+            }))
+            .unwrap()
+        };
+
+        assert!(apply_overrides(&mut rows, &[patch("5")]).is_err());
+        apply_overrides(&mut rows, &[patch("1")]).unwrap();
+
+        let question = &rows[0].question;
+        let sub = &question.sub_questions[0];
+        assert_eq!(question.generated_by.as_deref(), Some("editor"));
+        assert_eq!(sub.sentence.as_deref(), Some("これ　＿＿＿　＿＿＿　★　＿＿＿　です。"));
+        assert_eq!(sub.answer, "1");
+        assert_eq!(sub.select_answer[3].value, "ほん");
+        let meta = question.quality_meta.as_ref().unwrap();
+        assert_eq!(meta.star_term.as_deref(), Some("の"));
     }
 }
