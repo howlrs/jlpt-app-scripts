@@ -6,7 +6,8 @@ set -euo pipefail
 #        CURATE_POLICY=trusted_plus_comprehension tools/publish_snapshot.sh
 #
 # 1. curate_new_level_set で output/new_level/questions から配信してよい行を切り出す
-# 2. その結果を gzip し、現在のスナップショットと件数を比べて ../jlpt-app-backend/data/questions.json.gz に置く
+# 2. 聴解・発話の行に、今の文面で作ってある音声の URL を付ける (tools/tts_generate.py、tools/README.md)
+# 3. その結果を gzip し、現在のスナップショットと件数を比べて ../jlpt-app-backend/data/questions.json.gz に置く
 #    (カテゴリが消える / 総数が2%超減る場合は中断。ALLOW_SHRINK=1 で許可、MAX_SHRINK で閾値)
 #
 # 置いただけでは本番は変わらない。backend をコミット・デプロイして初めて配信内容が変わる。
@@ -24,11 +25,42 @@ fi
 NEW_LEVEL_DATASET="${DATASET}" cargo run --quiet --bin curate_new_level_set
 
 mkdir -p "$(dirname "${SNAPSHOT}")"
+
+# 聴解・発話の行に、今の文面から作った音声 (curation/audio_manifest.json) の URL を付ける。
+# 文面が変わって音声が古くなった行には付けない。tools/tts_generate.py で作り直してから再実行する。
+SERVED="${CURATED%.json}.served.json"
+python3 - "${CURATED}" "${SERVED}" <<'PY'
+import json, os, sys
+
+sys.path.insert(0, "tools")
+import tts_common as tts
+
+curated_path, served_path = sys.argv[1], sys.argv[2]
+rows = json.load(open(curated_path))
+manifest = tts.load_manifest()
+speech = with_audio = 0
+for row in rows:
+    if not tts.speech_script(row):
+        continue
+    speech += 1
+    url = tts.audio_url(row, manifest)
+    if url:
+        row["audio"] = url
+        with_audio += 1
+# curate_new_level_set と同じ書式 (2 スペースのインデント、末尾の改行なし) で書く
+with open(served_path, "w") as out:
+    out.write(json.dumps(rows, ensure_ascii=False, indent=2))
+print(f"audio: {with_audio}/{speech} listening and utterance rows")
+if with_audio < speech:
+    print(f"WARNING: {speech - with_audio} rows have no audio for their current text; "
+          "run tools/tts_generate.py, then this script again")
+PY
+
 # 先に一時ファイルへ書き、現在のスナップショットと比べてから置き換える。
 # -n: 時刻を埋め込まない。同じ内容なら同じファイルになり、差分が内容の変更だけを表す。
 TMP="${SNAPSHOT}.tmp"
 trap 'rm -f "${TMP}"' EXIT
-gzip -9 -n -c "${CURATED}" > "${TMP}"
+gzip -9 -n -c "${SERVED}" > "${TMP}"
 
 # 件数の比較。カテゴリが消える、または総数が MAX_SHRINK (既定 2%) を超えて減るときは中断する。
 # 意図した縮小なら ALLOW_SHRINK=1 を付けて再実行する。
