@@ -1003,7 +1003,7 @@ mod tests {
         )
         .unwrap();
 
-        apply_overrides(&mut rows, &overrides).unwrap();
+        apply_overrides(&mut rows, &overrides, &[]).unwrap();
 
         let question = &rows[0].question;
         assert_eq!(
@@ -1022,7 +1022,7 @@ mod tests {
         ))
         .unwrap();
 
-        assert!(apply_overrides(&mut rows, &overrides).is_err());
+        assert!(apply_overrides(&mut rows, &overrides, &[]).is_err());
     }
 
     #[test]

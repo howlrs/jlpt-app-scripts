@@ -345,7 +345,7 @@ printed page that the app does not show, a listening instruction that says to re
 that repeats the passage, leftover headings), duplicates (8) and one level fit. Data lint
 over the whole set added the same target word asked twice in one level-category.
 
-Result through `curation/new_level_overrides.json`: 75 rows corrected (mostly a distractor
+Result through `curation/new_level_overrides.json`: 77 rows corrected (mostly a distractor
 that was also correct, rewritten into a clear misuse), 25 rows excluded (21 duplicates of a
 word or scene, two 文の組み立て and one ポイント理解 that need a rewrite, and n4 cat_06 q03
 whose kana headword also reads 誤る), and n4 cat_06 q08 came in once the two rows it
