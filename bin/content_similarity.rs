@@ -78,7 +78,10 @@ impl Content {
             if passage.is_empty() && stem.is_empty() {
                 continue;
             }
-            if has_passage {
+            // A passage of any length identifies the row exactly. Only a long one is
+            // compared by bigrams; merging a short one into the stem would let a generic
+            // stem decide the match.
+            if !passage.is_empty() {
                 content.exact.push(format!("{}\u{1f}{}", passage, stem));
                 continue;
             }
@@ -165,7 +168,8 @@ impl ContentIndex {
 fn nearest(target: &Bigrams, pool: &[(Bigrams, usize)]) -> Option<(usize, f64)> {
     pool.iter()
         .map(|(candidate, owner)| (*owner, jaccard(target, candidate)))
-        .find(|(_, similarity)| *similarity >= NEAR_THRESHOLD)
+        .filter(|(_, similarity)| *similarity >= NEAR_THRESHOLD)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 fn bigrams(text: &str) -> Bigrams {
@@ -301,5 +305,44 @@ mod tests {
             Some(DuplicateKind::SameShortStem)
         );
         assert_eq!(duplicate_kind(&first, &other_category), None);
+    }
+
+    #[test]
+    fn short_passages_with_the_same_generic_stem_are_not_duplicates() {
+        let stem = "Aの発話に対する最もよい返事を選んでください。";
+        let first = question("19", "", "はい、そうです。", stem);
+        let second = question("19", "", "えっ、ほんとう", stem);
+
+        assert_eq!(duplicate_kind(&first, &second), None);
+        // The same short passage and stem is still the same question.
+        assert_eq!(
+            duplicate_kind(&first, &first.clone()),
+            Some(DuplicateKind::SameQuestion)
+        );
+    }
+
+    #[test]
+    fn nearest_returns_the_most_similar_not_the_first_over_threshold() {
+        let target = bigrams("あいうえおかきくけこ");
+        let near = bigrams("あいうえおかきくけ"); // 8/9 shared
+        let exact = bigrams("あいうえおかきくけこ");
+        let loose = bigrams("あいうえおかきくさし"); // lower but over 0.6
+        let pool = vec![(loose, 1usize), (near, 2usize), (exact, 3usize)];
+
+        let (owner, similarity) = nearest(&target, &pool).unwrap();
+
+        assert_eq!(owner, 3);
+        assert_eq!(similarity, 1.0);
+    }
+
+    #[test]
+    fn similarity_threshold_boundary() {
+        // 3 shared of 5 distinct bigrams: exactly 0.6.
+        let left = bigrams("あいうえお"); // あい いう うえ えお
+        let right = bigrams("あいうえか"); // あい いう うえ えか
+        assert_eq!(jaccard(&left, &right), NEAR_THRESHOLD);
+        assert!(nearest(&left, &[(right, 0)]).is_some());
+        let far = bigrams("あいくけこ");
+        assert!(nearest(&left, &[(far, 0)]).is_none());
     }
 }

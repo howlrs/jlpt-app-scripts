@@ -340,6 +340,9 @@ fn near_duplicate_issues(
     strict: bool,
 ) -> Vec<DuplicateIssue> {
     let mut issues = Vec::new();
+    // The cap keeps a report of warnings readable. An error must never be cut off:
+    // under strict mode every near match is an error.
+    let limit = if strict { usize::MAX } else { limit };
     let signatures = rows
         .iter()
         .map(|row| near_signature(&row.question))
@@ -388,8 +391,9 @@ fn content_identity_issues(rows: &[Row], limit: usize, strict: bool) -> Vec<Dupl
     for (idx, row) in rows.iter().enumerate() {
         let index = index_by_level.entry(row.level.as_str()).or_default();
         if let Some(duplicate) = index.find_duplicate(&row.question) {
-            if issues.len() < limit {
-                let exact = duplicate.kind.is_exact();
+            let exact = duplicate.kind.is_exact();
+            // Exact matches are errors and are always recorded; the cap applies to warnings.
+            if exact || strict || issues.len() < limit {
                 issues.push(DuplicateIssue {
                     issue_type: duplicate.kind.reason().to_string(),
                     severity: if exact || strict { "error" } else { "warning" }.to_string(),
