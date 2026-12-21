@@ -151,6 +151,9 @@ struct Override {
     sub_index: usize,
     #[serde(default)]
     set_instruction: Option<String>,
+    /// Replace the stem of sub question `sub_index`, for a stem that repeats the passage.
+    #[serde(default)]
+    set_question: Option<String>,
     #[serde(default)]
     set_option: Option<OptionPatch>,
     #[serde(default)]
@@ -433,6 +436,16 @@ fn apply_overrides(rows: &mut [Row], overrides: &[Override]) -> Result<Vec<Strin
 
         if let Some(instruction) = &patch.set_instruction {
             question.sentence = instruction.clone();
+            changed = true;
+        }
+        if let Some(stem) = &patch.set_question {
+            let sub = question.sub_questions.get_mut(patch.sub_index).ok_or_else(|| {
+                format!("override '{}': no sub_question {}", patch.id, patch.sub_index)
+            })?;
+            if sub.sentence.as_deref() == Some(stem.as_str()) {
+                return Err(format!("override '{}': the stem is already '{}'", patch.id, stem));
+            }
+            sub.sentence = Some(stem.clone());
             changed = true;
         }
         if let Some(option) = &patch.set_option {
@@ -945,6 +958,38 @@ mod tests {
             serde_json::to_string(&numeric.question.sub_questions[0]).unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn set_question_replaces_only_the_stem() {
+        let passage = "しかし、その（　　）、情報を選別する能力が重要になっている。";
+        let mut rows = vec![row("a", "trusted", CONTEXT, passage)];
+        rows[0].question.prerequisites = Some(passage.to_string());
+        let overrides: Vec<Override> = serde_json::from_str(
+            r#"[{"id": "a", "note": "設問文が本文と同じ", "set_question": "文章の（　　）に入る最も適当なものはどれか。"}]"#,
+        )
+        .unwrap();
+
+        apply_overrides(&mut rows, &overrides).unwrap();
+
+        let question = &rows[0].question;
+        assert_eq!(
+            question.sub_questions[0].sentence.as_deref(),
+            Some("文章の（　　）に入る最も適当なものはどれか。")
+        );
+        assert_eq!(question.prerequisites.as_deref(), Some(passage));
+    }
+
+    #[test]
+    fn set_question_that_changes_nothing_is_an_error() {
+        let stem = "この問題は複雑で、すぐに（　　）が出そうにない。";
+        let mut rows = vec![row("a", "trusted", CONTEXT, stem)];
+        let overrides: Vec<Override> = serde_json::from_str(&format!(
+            r#"[{{"id": "a", "note": "no-op", "set_question": "{stem}"}}]"#
+        ))
+        .unwrap();
+
+        assert!(apply_overrides(&mut rows, &overrides).is_err());
     }
 
     #[test]

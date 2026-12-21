@@ -194,7 +194,8 @@ overrides -> quality contracts -> keep policy -> duplicate removal
 ```
 
 - **Overrides** (`curation/new_level_overrides.json`): hand corrections by document id.
-  `replace_text`, `set_option`, `set_instruction`, `set_completed_sentence` fix a row;
+  `replace_text`, `set_option`, `set_instruction`, `set_question` (the stem of sub question
+  `sub_index`, for a stem that repeats the passage), `set_completed_sentence` fix a row;
   `exclude` drops a row whose defect has no small fix. `rewrite` replaces the whole
   question when its form is broken but its point is worth keeping; the row keeps its
   document id, its `generated_by` becomes the `author` of the new text, and it needs a
@@ -320,6 +321,33 @@ them three more times) until both passed. The served set grew from 2,472 to 2,53
 
 The other 8 voted questions are not in this dataset: 7 belong to the legacy set, and 1 no
 longer exists. Votes are not reset by a rewrite, so the admin page still shows the old ones.
+
+### 2026-12-21 Second reading of the served set by many cheap readers
+
+The 2,531 served rows were read again by 400 Claude Haiku agents, and every flag was checked
+by Claude Opus against the row before anything changed:
+
+- 70 agents read about 36 rows each with the criteria of `prompts/review_judge.md`.
+- 100 agents each read one level-category with a checklist for it: other accepted readings
+  (漢字読み), other correct writings (表記), the other orders of the chunks (文の組み立て),
+  every option in the blank (文脈規定, 文の文法1), the arithmetic (情報検索), the speaker the
+  question asks about (聴解).
+- 180 agents solved the rows without the answer key, two per row. They matched the key on
+  98.5% and 98.9% of the 2,558 sub questions; the 16 where both disagreed went to the judge.
+
+The judge confirmed 124 of 233 flags. None was a wrong key. They were two defensible
+options (64), format defects (51: typos, an instruction that mentions a picture or a blank
+printed page that the app does not show, a listening instruction that says to read, a stem
+that repeats the passage, leftover headings), duplicates (8) and one level fit. Data lint
+over the whole set added the same target word asked twice in one level-category.
+
+Result through `curation/new_level_overrides.json`: 75 rows corrected (mostly a distractor
+that was also correct, rewritten into a clear misuse), 25 rows excluded (21 duplicates of a
+word or scene, two 文の組み立て and one ポイント理解 that need a rewrite, and n4 cat_06 q03
+whose kana headword also reads 誤る), and n4 cat_06 q08 came in once the two rows it
+duplicated were excluded. The served set is
+2,507 rows (2,534 sub questions). `set_question` was added for the stems that repeated the
+passage. N5 発話表現 is down to 11 rows.
 
 ## Legacy Firestore Cleanup
 
