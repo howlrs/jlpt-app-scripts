@@ -8,8 +8,33 @@
 | `publish_snapshot.sh` | 配信してよい行を切り出し、backend の `data/questions.json.gz` を更新する |
 | `agy_generate.py` | agy（Google のサブスクリプション）で問題を新規作成し、機械検査を通過した行だけを元ファイルに追記する |
 | `review.py` | 1問ずつの採点（2モデル）の束づくり・結果の取り込み・進み具合の表示 |
+| `tts_generate.py` | 聴解・発話の問題の音声を Cloud Text-to-Speech で一度だけ作り、Cloud Storage に置く（下記） |
 
 出題データの流れと採点の基準は [docs/quality-contracts.md](../docs/quality-contracts.md)。
+
+## 聴解・発話の音声 (tts_generate.py)
+
+課題理解・ポイント理解・概要理解・発話表現・即時応答の問題に、会話と質問を読み上げた MP3 を付ける。
+音声は再生のたびに作らず、文面ごとに一度だけ作って置いておく。
+
+- 読み上げる内容と声は `tts_common.py` が決める。場面説明と質問はナレーター、「男：」「女：」の行は
+  男声・女声、A/B・店員などは会話の中で声が重ならないように割り当てる。指示文と選択肢は読まない。
+  空欄（（　　））は間をあけて飛ばす。声は Chirp 3 HD（日本語 30 種のうち 7 種）。
+- ファイル名と `curation/audio_manifest.json` の hash は、読み上げる文と声から決まる。override で
+  文面が変わると hash が変わり、その行は作り直すまで音声なしで配信される（`publish_snapshot.sh` が警告する）。
+- 置き場所は `gs://jlpt-howlrs-audio/audio/v<版>/<id>-<hash>.mp3`（全員が読めるバケット、
+  1年キャッシュ）。古いファイルは消さないので、前のスナップショットに戻しても音声は鳴る。
+
+出題を変えたときの手順:
+
+```bash
+tools/publish_snapshot.sh                                   # 新しい行は音声なし (警告が出る)
+TTS_GCLOUD_ACCOUNT=<Text-to-Speech を使えるアカウント> tools/tts_generate.py   # 足りない行だけ作る
+tools/publish_snapshot.sh                                   # 音声の URL を載せる
+```
+
+`--dry-run` で作る行数と文字数だけを表示する。料金は Chirp 3 HD で月 100 万文字まで無料、
+全 556 問で約 13 万文字（2026-12-21 時点）。プロジェクトは `TTS_PROJECT`、バケットは `TTS_BUCKET` で変えられる。
 
 ## health_check.sh
 

@@ -5,3 +5,4 @@ logs/
 
 .env
 reports/
+__pycache__/
