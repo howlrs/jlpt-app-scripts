@@ -29,14 +29,18 @@ SKIP_GENERATE=false
 for arg in "$@"; do
     case $arg in
         --skip-generate) SKIP_GENERATE=true ;;
+        *)
+            # 打ち間違いで課金される Stage 0 (Gemini API) を走らせない
+            echo "ERROR: 不明な引数です: $arg (使えるのは --skip-generate のみ)" >&2
+            exit 2
+            ;;
     esac
 done
 
-# リリースビルド確認
-if [ ! -f target/release/create_questions ]; then
-    echo "リリースビルドが必要です。ビルド中..."
-    cargo build --release 2>&1 | tail -3
-fi
+# リリースビルド: 共有モジュール (dedup_common, quality_contracts) の変更が古いバイナリに残らないよう毎回行う。
+# 増分ビルドなので変更がなければ速い。失敗時は set -e / コンパイラ出力ごと止まる。
+echo "リリースビルド中..."
+cargo build --release
 
 echo "=========================================="
 echo " JLPT問題生成パイプライン"

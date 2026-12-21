@@ -102,8 +102,20 @@ fn main() {
                         q_idx, question.level_name, level
                     ));
                 }
-                if question.category_id.is_none() {
-                    errors.push(format!("q{} missing category_id", q_idx));
+                match question.category_id.as_deref() {
+                    None => errors.push(format!("q{} missing category_id", q_idx)),
+                    Some(id) => {
+                        let known = id
+                            .parse::<u32>()
+                            .ok()
+                            .and_then(|id| new_level_common::category_name(level, id));
+                        if known.is_none() {
+                            errors.push(format!(
+                                "q{} category.unknown_id (level={}, category_id='{}')",
+                                q_idx, level, id
+                            ));
+                        }
+                    }
                 }
                 if question.category_name.trim().is_empty() {
                     errors.push(format!("q{} missing category_name", q_idx));
@@ -173,7 +185,7 @@ fn main() {
         })
     {
         error!("write report failed: {}", e);
-        return;
+        std::process::exit(1);
     }
 
     info!("files: {}", report.files);
@@ -181,4 +193,9 @@ fn main() {
     info!("error_files: {}", report.error_files);
     info!("error_count: {}", report.error_count);
     info!("output: reports/new_level_validation.json");
+    // The pre-import gate: a nonzero exit is what stops a chained import.
+    if report.error_count > 0 {
+        error!("{} validation errors", report.error_count);
+        std::process::exit(1);
+    }
 }

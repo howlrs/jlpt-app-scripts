@@ -52,12 +52,13 @@ This stage rejects generated questions with:
 - missing sub questions
 - generic instruction-only prompts
 - `★` as an option
-- order sequences as options, such as `2 3 1 4` or `2→3→1→4`
+- order sequences as options, such as `2 3 1 4`, `２ ３ １ ４`, `2、3、1、4` or `2→3→1→4`
 - excessive beginner-level kanji load
 - N5/N4 business or abstract contexts
 - missing reading text
-- missing listening script or situation
-- missing speaking situation
+- missing listening script or situation (speaker label such as `男：`, `アナウンサー：`, or a situation word, in the passage itself, not in the instruction)
+- missing speaking situation (at least 20 characters of situation outside the instruction: the passage or the sub question's own stem)
+- a `category_id` that is not a category of the row's level (`category.unknown_id`, in curation)
 - category-specific structure failures
 
 ### Stage 2: Dedup
@@ -81,7 +82,7 @@ malformed (see "2026-12-02 Review" below).
 | --- | --- |
 | `quality.common.option_count` | anything but four options |
 | `quality.common.answer_key_not_in_options` | an answer key that names no option |
-| `quality.common.duplicate_options` | two options with the same text |
+| `quality.common.duplicate_options` | two options with the same text, ignoring width, spacing and punctuation (`ください` / `ください。`) |
 | `quality.common.punctuation_only_option` | an option that is only punctuation (`。`) |
 | `quality.common.instruction_duplicates_question` | the question copied into the instruction field |
 | `quality.common.instruction_marker_missing(blank / underline / bracket / star)` | an instruction that points at `（　）`, 下線, `【】` or `★` when the stem has none |
@@ -98,6 +99,7 @@ malformed (see "2026-12-02 Review" below).
 | `quality.paraphrase.*` | 言い換え類義 without a marked word, or with an instruction that asks for a reading |
 | `quality.text_grammar.missing_passage` | 文章の文法 without a passage |
 | `quality.grammar2.slot_count` | 文の組み立て whose stem does not have exactly four slots, one of them `★` |
+| `quality.grammar2.star_count` | 文の組み立て whose stem has more than one `★` |
 | `quality.grammar2.options_do_not_rebuild_completed_sentence` | 文の組み立て whose four options, in any order, do not give `quality_meta.completed_sentence` |
 | `quality.grammar2.answer_is_not_star_chunk` | 文の組み立て whose answer is not the option that lands on `★` |
 
@@ -201,7 +203,7 @@ overrides -> quality contracts -> keep policy -> duplicate removal
   review like any row of that author. Every entry carries a `note` with the reason. An
   override that no longer matches its row is an error.
 - **Vetted rows**: a row is vetted when its generator is in `CURATE_TRUSTED_GENERATORS`
-  (default `gemini-3.5-flash`) or a review approved it by id in
+  (default: `curation/trusted_generators.txt`, which `tools/review.py` and `tools/agy_generate.py` read too) or a review approved it by id in
   `curation/new_level_reviewed.json` (see "Review").
 - **Keep policy** (`CURATE_POLICY`): vetted rows are kept under every policy.
   `trusted_only` (default, the serving policy) keeps nothing else;
@@ -234,7 +236,9 @@ before seeing the marked one and returns, per sub question:
 
 A row is approved when at least two different judges cover every sub question and all of
 them say `ok` and `ok`. At least one judge must be a different model family from the
-generator. The prompt is `prompts/review_judge.md`; `tools/review.py` builds the batches
+generator (the name before the first `-`; `tools/review.py` enforces it and refuses judge
+names of an unknown family). An `ok` whose own answer is not the key counts as
+`inconsistent`. A judge's rejection counts even when it skipped other sub questions. The prompt is `prompts/review_judge.md`; `tools/review.py` builds the batches
 (`pending first|second`), takes the verdicts back (`merge <judge> <files>`) and rewrites
 `curation/new_level_reviewed.json`. Every verdict is kept in `curation/reviews/*.jsonl`.
 

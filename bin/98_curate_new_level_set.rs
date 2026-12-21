@@ -17,6 +17,7 @@
 //!   NEW_LEVEL_DATASET          dataset the rows were imported as; ids derive from it
 //!   CURATE_POLICY              trusted_only (default) | trusted_plus_comprehension | all_passing
 //!   CURATE_TRUSTED_GENERATORS  comma separated `generated_by` values kept under every policy
+//!                              (default: curation/trusted_generators.txt, one name per line)
 //!   CURATE_OVERRIDES           hand corrections applied before the contracts run
 //!   CURATE_REVIEWED            ids approved one by one by a review
 
@@ -36,7 +37,10 @@ mod utils;
 use content_similarity::ContentIndex;
 
 const DEFAULT_DATASET: &str = "new_level_20260529_balanced10x";
+/// Used only when `curation/trusted_generators.txt` is missing. That file is the one
+/// definition: tools/review.py and tools/agy_generate.py read it as well.
 const DEFAULT_TRUSTED_GENERATORS: &str = "gemini-3.5-flash";
+const TRUSTED_GENERATORS_FILE: &str = "curation/trusted_generators.txt";
 const DEFAULT_OVERRIDES: &str = "curation/new_level_overrides.json";
 const DEFAULT_REVIEWED: &str = "curation/new_level_reviewed.json";
 
@@ -237,7 +241,10 @@ fn main() {
         );
         std::process::exit(2);
     };
-    let trusted: Vec<String> = env_or("CURATE_TRUSTED_GENERATORS", DEFAULT_TRUSTED_GENERATORS)
+    let trusted_default = fs::read_to_string(TRUSTED_GENERATORS_FILE)
+        .map(|text| text.lines().collect::<Vec<_>>().join(","))
+        .unwrap_or_else(|_| DEFAULT_TRUSTED_GENERATORS.to_string());
+    let trusted: Vec<String> = env_or("CURATE_TRUSTED_GENERATORS", &trusted_default)
         .split(',')
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -253,7 +260,7 @@ fn main() {
         }
     };
     let overrides_applied = match load_overrides(Path::new(&overrides_path))
-        .and_then(|overrides| apply_overrides(&mut rows, &overrides))
+        .and_then(|overrides| apply_overrides(&mut rows, &overrides, &trusted))
     {
         Ok(applied) => applied,
         Err(e) => {
@@ -357,10 +364,7 @@ fn load_rows(root: &Path, dataset: &str, trusted: &[String]) -> Result<Vec<Row>,
                 });
                 question.level_id = level_id;
                 question.level_name = level.to_string();
-                let trusted_row = question
-                    .generated_by
-                    .as_deref()
-                    .is_some_and(|generator| trusted.iter().any(|name| name == generator));
+                let trusted_row = is_trusted_generator(&question, trusted);
                 rows.push(Row {
                     id,
                     level: level.to_string(),
@@ -373,6 +377,14 @@ fn load_rows(root: &Path, dataset: &str, trusted: &[String]) -> Result<Vec<Row>,
         }
     }
     Ok(rows)
+}
+
+/// A row is trusted when its current `generated_by` is on the trusted list.
+fn is_trusted_generator(question: &utils::Question, trusted: &[String]) -> bool {
+    question
+        .generated_by
+        .as_deref()
+        .is_some_and(|generator| trusted.iter().any(|name| name == generator))
 }
 
 fn load_overrides(path: &Path) -> Result<Vec<Override>, String> {
@@ -412,7 +424,11 @@ fn apply_reviewed(rows: &mut [Row], reviewed: &Reviewed) -> Result<(), String> {
 
 /// Apply hand corrections. An override that no longer matches its row is an error:
 /// it means the source changed and the correction must be looked at again.
-fn apply_overrides(rows: &mut [Row], overrides: &[Override]) -> Result<Vec<String>, String> {
+fn apply_overrides(
+    rows: &mut [Row],
+    overrides: &[Override],
+    trusted: &[String],
+) -> Result<Vec<String>, String> {
     let index_by_id: HashMap<String, usize> = rows
         .iter()
         .enumerate()
@@ -469,6 +485,9 @@ fn apply_overrides(rows: &mut [Row], overrides: &[Override]) -> Result<Vec<Strin
             apply_rewrite(question, rewrite)
                 .map_err(|reason| format!("override '{}': {reason}", patch.id))?;
             changed = true;
+            // The new text has a new author: trust follows `generated_by`, so a rewritten
+            // row of a trusted generator needs a review like any other row.
+            rows[idx].trusted = is_trusted_generator(&rows[idx].question, trusted);
         }
 
         if !changed {
@@ -525,6 +544,15 @@ fn replace_everywhere(question: &mut utils::Question, from: &str, to: &str) -> u
         }
     };
     replace(&mut question.sentence);
+    // 文の組み立て keeps its answer in quality_meta; a text fix must not leave it behind.
+    if let Some(meta) = question.quality_meta.as_mut() {
+        if let Some(completed) = meta.completed_sentence.as_mut() {
+            replace(completed);
+        }
+        if let Some(star) = meta.star_term.as_mut() {
+            replace(star);
+        }
+    }
     if let Some(passage) = question.prerequisites.as_mut() {
         replace(passage);
     }
@@ -566,7 +594,12 @@ fn curate(rows: &[Row], policy: Policy) -> Outcome {
             dropped.push((idx, drop(vec![format!("review.excluded: {}", note)], None)));
             continue;
         }
-        let contract_failures = quality_contracts::validate_quality_contracts(&row.question);
+        let mut contract_failures = quality_contracts::validate_quality_contracts(&row.question);
+        if canonical_category_name(&row.level, &row.question).is_none() {
+            // An unknown (level, category) would be served under its own name and show up
+            // as a new category in the backend.
+            contract_failures.push("category.unknown_id".to_string());
+        }
         if !contract_failures.is_empty() {
             dropped.push((idx, drop(contract_failures, None)));
             continue;
@@ -955,7 +988,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(apply_overrides(&mut rows, &overrides).is_err());
+        assert!(apply_overrides(&mut rows, &overrides, &[]).is_err());
     }
 
     #[test]
@@ -1002,7 +1035,7 @@ mod tests {
         )
         .unwrap();
 
-        apply_overrides(&mut rows, &overrides).unwrap();
+        apply_overrides(&mut rows, &overrides, &[]).unwrap();
         let outcome = curate(&rows, Policy::AllPassing);
 
         assert!(outcome.kept.is_empty());
@@ -1045,8 +1078,8 @@ mod tests {
             .unwrap()
         };
 
-        assert!(apply_overrides(&mut rows, &[patch("5")]).is_err());
-        apply_overrides(&mut rows, &[patch("1")]).unwrap();
+        assert!(apply_overrides(&mut rows, &[patch("5")], &[]).is_err());
+        apply_overrides(&mut rows, &[patch("1")], &[]).unwrap();
 
         let question = &rows[0].question;
         let sub = &question.sub_questions[0];
@@ -1056,5 +1089,93 @@ mod tests {
         assert_eq!(sub.select_answer[3].value, "ほん");
         let meta = question.quality_meta.as_ref().unwrap();
         assert_eq!(meta.star_term.as_deref(), Some("の"));
+    }
+
+    fn rewrite_patch(id: &str, author: &str) -> Override {
+        serde_json::from_value::<Override>(serde_json::json!({
+            "id": id,
+            "note": "rewritten",
+            "rewrite": {
+                "author": author,
+                "sentence": "この問題は複雑で、すぐに（　　）が出そうにない。",
+                "options": ["結論", "説明", "解答", "原因"],
+                "answer": "1",
+            },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_rewritten_trusted_row_needs_a_review_like_any_other_row() {
+        let trusted = vec!["trusted".to_string()];
+        let mut rows = vec![row("a", "trusted", CONTEXT, "明日の会議の（　　）を先に決めておきましょう。")];
+        assert_eq!(kept_ids(&rows, Policy::TrustedOnly), vec!["a"]);
+
+        apply_overrides(&mut rows, &[rewrite_patch("a", "editor")], &trusted).unwrap();
+
+        assert!(!rows[0].trusted);
+        assert!(kept_ids(&rows, Policy::TrustedOnly).is_empty());
+
+        // An approval by id brings it back, as for every other row of that author.
+        rows[0].approved = true;
+        assert_eq!(kept_ids(&rows, Policy::TrustedOnly), vec!["a"]);
+        assert_eq!(rows[0].origin(), "reviewed");
+    }
+
+    #[test]
+    fn a_rewrite_by_a_trusted_author_stays_trusted() {
+        let trusted = vec!["trusted".to_string()];
+        let mut rows = vec![row("a", "other", CONTEXT, "明日の会議の（　　）を先に決めておきましょう。")];
+
+        apply_overrides(&mut rows, &[rewrite_patch("a", "trusted")], &trusted).unwrap();
+
+        assert!(rows[0].trusted);
+    }
+
+    #[test]
+    fn replace_text_keeps_the_sentence_assembly_meta_consistent() {
+        let mut rows = vec![row(
+            "a",
+            "trusted",
+            ("9", "文の文法2 (文の組み立て)"),
+            "かばんの　＿＿　＿＿　★　＿＿　あります。",
+        )];
+        rows[0].question.sentence = "次の文の★に入るものを選びなさい。".to_string();
+        let sub = &mut rows[0].question.sub_questions[0];
+        sub.select_answer = ["が", "ペソ", "に", "中"]
+            .iter()
+            .enumerate()
+            .map(|(i, value)| SelectAnswer { key: (i + 1).to_string(), value: value.to_string() })
+            .collect();
+        sub.answer = "2".to_string();
+        rows[0].question.quality_meta = Some(utils::QuestionQualityMeta {
+            completed_sentence: Some("かばんの中にペソがあります。".to_string()),
+            star_term: Some("ペソ".to_string()),
+        });
+
+        let overrides: Vec<Override> = serde_json::from_str(
+            r#"[{"id": "a", "note": "typo", "replace_text": {"from": "ペソ", "to": "ペン"}}]"#,
+        )
+        .unwrap();
+        apply_overrides(&mut rows, &overrides, &[]).unwrap();
+
+        let meta = rows[0].question.quality_meta.as_ref().unwrap();
+        assert_eq!(meta.completed_sentence.as_deref(), Some("かばんの中にペンがあります。"));
+        assert_eq!(meta.star_term.as_deref(), Some("ペン"));
+        let reasons = quality_contracts::validate_quality_contracts(&rows[0].question);
+        assert!(reasons.is_empty(), "{:?}", reasons);
+    }
+
+    #[test]
+    fn a_row_with_an_unknown_category_id_is_dropped() {
+        let rows = vec![
+            row("known", "trusted", CONTEXT, "この問題は複雑で、すぐに（　　）が出そうにない。"),
+            row("unknown", "trusted", ("99", "文脈規定"), "明日の会議の（　　）を先に決めておきましょう。"),
+        ];
+
+        let outcome = curate(&rows, Policy::AllPassing);
+
+        assert_eq!(outcome.kept, vec![0]);
+        assert_eq!(outcome.dropped[0].reasons, vec!["category.unknown_id"]);
     }
 }
