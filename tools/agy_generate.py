@@ -25,6 +25,8 @@ import re
 import subprocess
 import sys
 
+import curation_common
+
 DATASET = os.environ.get("NEW_LEVEL_DATASET", "new_level_20260529_balanced10x")
 SOURCE = "output/new_level/questions"
 GENERATED = "output/new_level/generated"
@@ -136,9 +138,30 @@ def served_rows(level, category_id):
     ]
 
 
+def used_items(level, category_id):
+    """Every target already taken in this level-category: all source rows (served or not,
+    reviewed or not) and the rows of earlier `generate` runs that are not appended yet."""
+    paths = source_files(level, category_id) + [
+        path
+        for path in sorted(glob.glob(f"{GENERATED}/{level}_cat{int(category_id):02d}*.json"))
+        if not path.endswith((".rejected.json", ".candidate.json"))
+    ]
+    items = set()
+    for path in paths:
+        for row in json.load(open(path)):
+            if row.get("sub_questions"):
+                item = tested_item(row)
+                if item:
+                    items.add(item)
+    return items
+
+
 def build_prompt(level, category_id, count):
     rows = served_rows(level, category_id)
-    trusted = [row for row in rows if row.get("generated_by") != "gemini-2.5-flash-lite"]
+    # The same rule as curation: a trusted generator, or approved by a review.
+    trusted_names = curation_common.trusted_generators()
+    approved = curation_common.approved_ids()
+    trusted = [row for row in rows if curation_common.is_vetted(row, trusted_names, approved)]
     if not trusted:
         sys.exit(f"no trusted rows for {level} category {category_id}; nothing to model the format on")
     category = trusted[0]["category_name"]
@@ -157,7 +180,7 @@ def build_prompt(level, category_id, count):
             "target": tested_item(row),
         }
         examples.append(json.dumps(example, ensure_ascii=False))
-    used = sorted({tested_item(row) for row in rows if tested_item(row)})
+    used = sorted(used_items(level, category_id) | {tested_item(row) for row in rows if tested_item(row)})
 
     prompt = f"""あなたは日本語能力試験（JLPT）の作問の専門家です。{level.upper()}の「{category}」の四択問題を{count}問、新しく作ってください。
 
@@ -304,14 +327,14 @@ def append(jobs):
 
 
 def plan(target):
-    reviewed_path = "curation/new_level_reviewed.json"
-    approved = set(json.load(open(reviewed_path))["approved"]) if os.path.exists(reviewed_path) else set()
+    trusted_names = curation_common.trusted_generators()
+    approved = curation_common.approved_ids()
     counts = collections.Counter()
     names = {}
     for row in load_curated():
         key = (f"n{row['level_id']}", int(row["category_id"]))
         names[key] = row["category_name"]
-        if row.get("generated_by") != "gemini-2.5-flash-lite" or row["id"] in approved:
+        if curation_common.is_vetted(row, trusted_names, approved):
             counts[key] += 1
     for key in sorted(names):
         need = max(0, target - counts[key])

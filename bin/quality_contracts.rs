@@ -141,8 +141,10 @@ fn validate_grammar2_contract(question: &Question) -> Vec<String> {
     for (i, sub) in question.sub_questions.iter().enumerate() {
         let label = format!("sub_question[{}]", i);
         let sentence = sub.sentence.as_deref().unwrap_or(&question.sentence);
-        if !sentence.contains('★') {
-            reasons.push(format!("{}.quality.grammar2.missing_star_marker", label));
+        match sentence.matches('★').count() {
+            0 => reasons.push(format!("{}.quality.grammar2.missing_star_marker", label)),
+            1 => {}
+            n => reasons.push(format!("{}.quality.grammar2.star_count(actual={})", label, n)),
         }
         if !has_visible_blank_marker(sentence) {
             reasons.push(format!("{}.quality.grammar2.missing_blank_markers", label));
@@ -209,14 +211,17 @@ fn validate_reading_contract(question: &Question, category_id: u32) -> Vec<Strin
 
 fn validate_listening_contract(question: &Question, category_id: u32) -> Vec<String> {
     let mut reasons = Vec::new();
-    let text = format!(
-        "{}\n{}",
-        question.sentence,
-        question.prerequisites.as_deref().unwrap_or("")
-    );
+    // The instruction ("次の状況で…") must not satisfy the check: the script or the
+    // situation has to come from the passage itself.
+    let mut text = question.prerequisites.as_deref().unwrap_or("").to_string();
+    for sub in &question.sub_questions {
+        text.push('\n');
+        text.push_str(sub.prerequisites.as_deref().unwrap_or(""));
+    }
     let has_speaker = ["男：", "女：", "A：", "B：", "男:", "女:", "A:", "B:"]
         .iter()
-        .any(|needle| text.contains(needle));
+        .any(|needle| text.contains(needle))
+        || has_speaker_label_line(&text);
     let has_situation = ["場面", "状況", "店", "駅", "学校", "先生", "学生", "友だち"]
         .iter()
         .any(|needle| text.contains(needle));
@@ -238,21 +243,45 @@ fn validate_listening_contract(question: &Question, category_id: u32) -> Vec<Str
     reasons
 }
 
+/// A line that starts with a short speaker label and a colon: 「男の講師：」「アナウンサー：」.
+fn has_speaker_label_line(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        match line.find(|c| c == '：' || c == ':') {
+            Some(pos) => (1..=10).contains(&line[..pos].chars().count()),
+            None => false,
+        }
+    })
+}
+
+/// The situation must be written outside the instruction: in the passage, or in the
+/// sub question's own stem. Keywords are not enough, since the instruction itself
+/// usually says 場面 or 状況.
+const SPEAKING_MIN_SITUATION_CHARS: usize = 20;
+
 fn validate_speaking_contract(question: &Question) -> Vec<String> {
-    let mut reasons = Vec::new();
-    let text = format!(
-        "{}\n{}",
-        question.sentence,
-        question.prerequisites.as_deref().unwrap_or("")
-    );
-    if text.trim().chars().count() < 25
-        || !["場面", "状況", "とき", "時", "友だち", "先生", "店"]
-            .iter()
-            .any(|needle| text.contains(needle))
-    {
-        reasons.push("quality.speaking.missing_situation".to_string());
+    let passage = question.prerequisites.as_deref().unwrap_or("");
+    let has_situation = question.sub_questions.iter().any(|sub| {
+        let text = format!(
+            "{}\n{}\n{}",
+            passage,
+            sub.prerequisites.as_deref().unwrap_or(""),
+            sub.sentence.as_deref().unwrap_or("")
+        );
+        situation_chars(&text) >= SPEAKING_MIN_SITUATION_CHARS
+    }) || (question.sub_questions.is_empty() && situation_chars(passage) >= SPEAKING_MIN_SITUATION_CHARS);
+    if has_situation {
+        Vec::new()
+    } else {
+        vec!["quality.speaking.missing_situation".to_string()]
     }
-    reasons
+}
+
+/// Characters of situation text: whitespace, blanks and bare parentheses do not count.
+fn situation_chars(text: &str) -> usize {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && !is_underscore(*c) && !is_open_paren(*c) && !is_close_paren(*c))
+        .count()
 }
 
 // ---------------------------------------------------------------------------
@@ -317,10 +346,12 @@ fn validate_format_contract(question: &Question) -> Vec<String> {
             reasons.push(format!("{}.quality.common.option_keys", label));
         }
         let compact_options: Vec<String> = options.iter().map(|o| compact_text(o)).collect();
-        let has_duplicate_option = compact_options
+        // Options that differ only by punctuation ("ください" / "ください。") are the same option.
+        let loose_options: Vec<String> = options.iter().map(|o| loose_text(o)).collect();
+        let has_duplicate_option = loose_options
             .iter()
             .enumerate()
-            .any(|(idx, value)| compact_options[..idx].contains(value));
+            .any(|(idx, value)| loose_options[..idx].contains(value));
         if has_duplicate_option {
             reasons.push(format!("{}.quality.common.duplicate_options", label));
         }
@@ -875,7 +906,11 @@ fn has_visible_blank_marker(sentence: &str) -> bool {
 }
 
 fn looks_like_order_sequence(value: &str) -> bool {
-    let normalized = value.replace('→', " ");
+    // Full-width digits and the separators a generator may use between them.
+    let normalized: String = value
+        .nfkc()
+        .map(|c| if matches!(c, '→' | '、' | ',' | '・' | '，') { ' ' } else { c })
+        .collect();
     let parts: Vec<&str> = normalized.split_whitespace().collect();
     parts.len() == 4
         && parts
@@ -1352,5 +1387,232 @@ mod tests {
             dataset: None,
             quality_status: None,
         }
+    }
+
+    // --- one table row per reason code: mutate a valid fixture, expect the code ---
+
+    const GAP_INSTRUCTION: &str = "次の文の（　　）に入る最も適当なものを、1・2・3・4から一つ選びなさい。";
+    const GAP_STEM: &str = "図書館は、来月から（　　）時間が変わります。";
+    const GAP_OPTIONS: [&str; 4] = ["開館", "開店", "開会", "開業"];
+
+    fn gap_question() -> Question {
+        vocab_question("5", "文脈規定", GAP_INSTRUCTION, GAP_STEM, GAP_OPTIONS)
+    }
+
+    fn valid_grammar2() -> Question {
+        grammar2_question(Some(QuestionQualityMeta {
+            completed_sentence: Some("かばんの 中 に ペン が あります。".to_string()),
+            star_term: Some("ペン".to_string()),
+        }))
+    }
+
+    fn set_options(question: &mut Question, options: &[&str]) {
+        question.sub_questions[0].select_answer = options
+            .iter()
+            .enumerate()
+            .map(|(i, value)| SelectAnswer {
+                key: (i + 1).to_string(),
+                value: value.to_string(),
+            })
+            .collect();
+    }
+
+    #[test]
+    fn the_valid_fixtures_have_no_findings() {
+        assert_eq!(validate_quality_contracts(&gap_question()), Vec::<String>::new());
+        assert_eq!(validate_quality_contracts(&valid_grammar2()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn common_and_format_reason_codes() {
+        type Mutation = fn(&mut Question);
+        let table: Vec<(&str, Mutation, &str)> = vec![
+            ("option_count", |q| set_options(q, &["開館", "開店", "開会"]), "quality.common.option_count(actual=3)"),
+            ("answer_key_not_in_options", |q| q.sub_questions[0].answer = "7".to_string(), "quality.common.answer_key_not_in_options"),
+            ("duplicate_options", |q| set_options(q, &["開館", "開店", "開会", "開店"]), "quality.common.duplicate_options"),
+            ("duplicate_options_by_punctuation", |q| set_options(q, &["ください", "ください。", "ありがとう", "どうも"]), "quality.common.duplicate_options"),
+            ("duplicate_options_by_width", |q| set_options(q, &["ＡＢ開館", "AB開館", "開会", "開業"]), "quality.common.duplicate_options"),
+            ("punctuation_only_option", |q| set_options(q, &["開館", "。", "開会", "開業"]), "quality.common.punctuation_only_option"),
+            ("star_as_option", |q| set_options(q, &["開館", "★", "開会", "開業"]), "quality.common.star_as_option"),
+            ("order_sequence_ascii", |q| set_options(q, &["2 3 1 4", "開店", "開会", "開業"]), "quality.common.order_sequence_as_option"),
+            ("order_sequence_arrows", |q| set_options(q, &["2→3→1→4", "開店", "開会", "開業"]), "quality.common.order_sequence_as_option"),
+            ("order_sequence_full_width", |q| set_options(q, &["２ ３ １ ４", "開店", "開会", "開業"]), "quality.common.order_sequence_as_option"),
+            ("order_sequence_commas", |q| set_options(q, &["2、3、1、4", "開店", "開会", "開業"]), "quality.common.order_sequence_as_option"),
+            ("order_sequence_ascii_commas", |q| set_options(q, &["2,3,1,4", "開店", "開会", "開業"]), "quality.common.order_sequence_as_option"),
+            ("generic_instruction_only", |q| q.sub_questions[0].sentence = Some("（　　）に入れてください。".to_string()), "quality.common.generic_instruction_only"),
+            ("empty_sentence", |q| q.sub_questions[0].sentence = Some("  ".to_string()), "quality.common.empty_sentence"),
+            ("no_sub_questions", |q| q.sub_questions.clear(), "quality.common.no_sub_questions"),
+            ("option_keys", |q| q.sub_questions[0].select_answer[0].key = "5".to_string(), "quality.common.option_keys"),
+        ];
+        for (name, mutate, code) in table {
+            let mut question = gap_question();
+            mutate(&mut question);
+            assert!(has_reason(&question, code), "{name}: {:?}", validate_quality_contracts(&question));
+        }
+    }
+
+    #[test]
+    fn an_order_sequence_needs_exactly_four_parts() {
+        for value in ["2 3 1", "2 3 1 4 1", "2 3 1 5", "あ い う え", "12 3 1 4"] {
+            assert!(!looks_like_order_sequence(value), "{value}");
+        }
+        for value in ["２ ３ １ ４", "2、3、1、4", "2,3,1,4", "2・3・1・4", "２→３→１→４"] {
+            assert!(looks_like_order_sequence(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn stem_and_instruction_reason_codes() {
+        let table: Vec<(&str, Question, &str)> = vec![
+            (
+                "instruction_marker_missing(blank)",
+                vocab_question("5", "文脈規定", GAP_INSTRUCTION, "図書館は来月から開館時間が変わります。", GAP_OPTIONS),
+                "quality.common.instruction_marker_missing(blank)",
+            ),
+            (
+                "text_grammar.missing_passage",
+                vocab_question("10", "文章の文法", GAP_INSTRUCTION, GAP_STEM, GAP_OPTIONS),
+                "quality.text_grammar.missing_passage",
+            ),
+            (
+                "orthography.options_without_kanji",
+                vocab_question("3", "表記", "【　】の言葉を漢字で書くとき、最もよいものを選びなさい。", "【えいよう】が必要だ。", ["えいよう", "えいよ", "ええよう", "えいゆう"]),
+                "quality.orthography.options_without_kanji",
+            ),
+            (
+                "usage.options_not_sentences",
+                vocab_question("7", "用法", "次の言葉の使い方として最もよいものを選びなさい。", "【慎重】", ["慎重に", "慎重な", "慎重で", "慎重と"]),
+                "quality.usage.options_not_sentences",
+            ),
+        ];
+        for (name, question, code) in table {
+            assert!(has_reason(&question, code), "{name}: {:?}", validate_quality_contracts(&question));
+        }
+    }
+
+    #[test]
+    fn grammar2_reason_codes() {
+        type Mutation = fn(&mut Question);
+        let table: Vec<(&str, Mutation, &str)> = vec![
+            ("missing_star_marker", |q| q.sub_questions[0].sentence = Some("かばんの　＿＿　＿＿　＿＿　＿＿　あります。".to_string()), "quality.grammar2.missing_star_marker"),
+            ("two_stars", |q| q.sub_questions[0].sentence = Some("かばんの　＿＿　★　★　＿＿　あります。".to_string()), "quality.grammar2.star_count(actual=2)"),
+            ("two_stars_four_slots", |q| q.sub_questions[0].sentence = Some("かばんの　＿＿　＿＿　★　＿＿　★".to_string()), "quality.grammar2.star_count(actual=2)"),
+            ("missing_blank_markers", |q| q.sub_questions[0].sentence = Some("かばんの中にペンがあります★".to_string()), "quality.grammar2.missing_blank_markers"),
+            ("word_list_as_sentence", |q| q.sub_questions[0].sentence = Some("1. が 2. ペン ＿＿ ＿＿ ★ ＿＿".to_string()), "quality.grammar2.word_list_as_sentence"),
+            ("star_in_options", |q| q.sub_questions[0].select_answer[0].value = "★".to_string(), "quality.grammar2.star_in_options"),
+            ("order_sequence_as_option", |q| q.sub_questions[0].select_answer[0].value = "２ ３ １ ４".to_string(), "quality.grammar2.order_sequence_as_option"),
+            ("slot_count", |q| q.sub_questions[0].sentence = Some("かばんの　＿＿　★　あります。".to_string()), "quality.grammar2.slot_count(actual=2)"),
+            ("missing_completed_sentence", |q| q.quality_meta.as_mut().unwrap().completed_sentence = None, "quality.grammar2.missing_completed_sentence_contract"),
+            ("missing_star_term", |q| q.quality_meta.as_mut().unwrap().star_term = None, "quality.grammar2.missing_star_term_contract"),
+        ];
+        for (name, mutate, code) in table {
+            let mut question = valid_grammar2();
+            mutate(&mut question);
+            assert!(has_reason(&question, code), "{name}: {:?}", validate_quality_contracts(&question));
+        }
+    }
+
+    #[test]
+    fn beginner_reason_codes() {
+        let mut kanji = gap_question();
+        kanji.level_id = 5;
+        kanji.level_name = "N5".to_string();
+        kanji.sub_questions[0].sentence =
+            Some(format!("{}（　　）に行きます。", "図書館会議書類報告提出確認連絡資料".repeat(5)));
+        assert!(has_reason(&kanji, "quality.beginner.too_many_kanji"));
+
+        let mut business = gap_question();
+        business.level_id = 5;
+        business.level_name = "N5".to_string();
+        business.sub_questions[0].sentence = Some("明日の会議で（　　）します。".to_string());
+        assert!(has_reason(&business, "quality.beginner.business_or_abstract_context"));
+
+        let mut n3 = business.clone();
+        n3.level_id = 3;
+        n3.level_name = "N3".to_string();
+        assert!(!has_reason(&n3, "quality.beginner"));
+    }
+
+    fn comprehension(category_id: &str, name: &str, passage: &str) -> Question {
+        let mut question = vocab_question(category_id, name, "次の文章を読んで、質問に答えなさい。", "男の人はどうしますか。", ["行く", "帰る", "待つ", "寝る"]);
+        question.prerequisites = Some(passage.to_string());
+        question
+    }
+
+    #[test]
+    fn reading_contract_needs_a_passage() {
+        let short = comprehension("11", "内容理解 (短文)", "短い。");
+        let long = comprehension(
+            "11",
+            "内容理解 (短文)",
+            "田中さんは毎朝六時に起きて、駅まで歩きます。駅の近くのパン屋でパンを買ってから電車に乗ります。",
+        );
+
+        assert!(has_reason(&short, "quality.reading.missing_or_short_text"));
+        assert!(!has_reason(&long, "quality.reading"));
+    }
+
+    #[test]
+    fn listening_situation_must_come_from_the_script_not_the_instruction() {
+        let script = "男：すみません、駅まではどう行きますか。女：まっすぐ行って、二つ目の角を右に曲がってください。";
+        let ok = comprehension("17", "課題理解", script);
+        assert!(!has_reason(&ok, "quality.listening"));
+
+        // No speaker marker and no situation word in the script; the instruction says 学生 and 状況.
+        let mut only_instruction = comprehension("17", "課題理解", &"あいうえおかきくけこ".repeat(4));
+        only_instruction.sentence = "次の状況で、学生が話しています。質問に答えなさい。".to_string();
+        assert!(has_reason(&only_instruction, "quality.listening.missing_script_or_situation"));
+
+        let mut too_short = comprehension("17", "課題理解", "男：駅へ。");
+        too_short.sentence = "状況を聞いて答えなさい。".to_string();
+        assert!(has_reason(&too_short, "quality.listening.missing_script_or_situation"));
+
+        // A situation in the sub question's own passage counts.
+        let mut sub_passage = comprehension("17", "課題理解", &"あいうえおかきくけこ".repeat(4));
+        sub_passage.sub_questions[0].prerequisites = Some("女：駅はどこですか。".to_string());
+        assert!(!has_reason(&sub_passage, "quality.listening"));
+    }
+
+    #[test]
+    fn speaking_situation_must_come_from_outside_the_instruction() {
+        // The instruction says 場面 and 状況, the stem is only the bare question.
+        let mut bare = vocab_question(
+            "22",
+            "発話表現",
+            "次の場面と状況で、最もよいものを選びなさい。",
+            "（　　）",
+            ["ありがとう", "すみません", "おはよう", "さようなら"],
+        );
+        assert!(has_reason(&bare, "quality.speaking.missing_situation"));
+
+        // The situation in the sub question's stem is enough.
+        bare.sub_questions[0].sentence =
+            Some("友だちの家で食事をごちそうになりました。帰るとき、なんと言いますか。".to_string());
+        assert!(!has_reason(&bare, "quality.speaking"));
+
+        // Or in the parent passage.
+        let mut parent = vocab_question(
+            "22",
+            "発話表現",
+            "最もよいものを選びなさい。",
+            "（　　）",
+            ["ありがとう", "すみません", "おはよう", "さようなら"],
+        );
+        parent.prerequisites = Some("授業に遅れて教室に入るとき、先生になんと言いますか。".to_string());
+        assert!(!has_reason(&parent, "quality.speaking"));
+    }
+
+    #[test]
+    fn listening_accepts_short_speaker_labels_at_the_start_of_a_line() {
+        let filler = "これから講義を始めます。今日のテーマは省エネルギーについてです。";
+        for label in ["男の講師", "アナウンサー", "専門家"] {
+            let ok = comprehension("17", "課題理解", &format!("{}：{}", label, filler));
+            assert!(!has_reason(&ok, "quality.listening"), "{label}");
+        }
+        let two_lines = comprehension("17", "課題理解", &format!("アナウンサー：{filler}\n専門家：はい、そうですね。"));
+        assert!(!has_reason(&two_lines, "quality.listening"));
+        // A colon deep inside a sentence is not a label.
+        let none = comprehension("17", "課題理解", &format!("{}あいうえおかきくけこ時刻は9:00です。", "あ".repeat(12)));
+        assert!(has_reason(&none, "quality.listening.missing_script_or_situation"));
     }
 }
